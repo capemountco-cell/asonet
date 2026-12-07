@@ -61,14 +61,29 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/ASO.app/ASO
         BUNDLE_LOADER: $(TEST_HOST)
+  ASOUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ASOUITests
+    dependencies:
+      - target: ASO
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.capemount.aso.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ASO
 schemes:
   ASO:
     build:
       targets:
         ASO: all
         ASOTests: [test]
+        ASOUITests: [test]
     test:
       config: Debug
       targets:
         - ASOTests
+        - name: ASOUITests
+          skipped: false
       gatherCoverageData: false

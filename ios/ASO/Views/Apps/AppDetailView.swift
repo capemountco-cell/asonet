@@ -207,6 +207,7 @@ struct AppDetailView: View {
                             KeywordRow(keyword: keyword)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("keywordRow")
                         .contextMenu {
                             Button { Task { await model.refresh(keyword: keyword) } } label: { Label("Check now", systemImage: "arrow.clockwise") }
                             Button { UIPasteboard.general.string = keyword.term } label: { Label("Copy", systemImage: "doc.on.doc") }

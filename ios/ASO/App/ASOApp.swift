@@ -9,8 +9,13 @@ struct ASOApp: App {
     init() {
         let schema = Schema(ASOSchema.models)
         let container: ModelContainer
+        // UI tests launch with -uiTestingReset to start from a clean first run.
+        let uiTesting = ProcessInfo.processInfo.arguments.contains("-uiTestingReset")
+        if uiTesting, let domain = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
         do {
-            container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema))
+            container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: uiTesting))
         } catch {
             // A broken store should never brick the app: fall back to memory.
             container = try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))

@@ -52,7 +52,7 @@ struct AppSearchView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            GlassField(placeholder: "App name or App Store link", text: $search.query, systemImage: "magnifyingglass", submitLabel: .search) {
+            GlassField(placeholder: "App name or App Store link", text: $search.query, systemImage: "magnifyingglass", submitLabel: .search, identifier: "appSearchField") {
                 search.search(country: country, client: model.client)
             }
             .focused($focused)
@@ -105,6 +105,5 @@ struct AppResultRow: View {
                 .disabled(disabled)
         }
         .glassPanel(padding: 14, radius: Theme.rowRadius)
-        .accessibilityElement(children: .combine)
     }
 }

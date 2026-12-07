@@ -18,7 +18,7 @@ struct ResearchView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     PageHeader(eyebrow: "Keyword research", title: "Find what people search", subtitle: "Volume, difficulty and the apps you're up against — for any search term.")
-                    GlassField(placeholder: "Try “habit tracker”", text: $query, systemImage: "magnifyingglass", submitLabel: .search) { open(query) }
+                    GlassField(placeholder: "Try “habit tracker”", text: $query, systemImage: "magnifyingglass", submitLabel: .search, identifier: "researchField") { open(query) }
                         .focused($focused)
                         .onChange(of: query) { _, newValue in loadHints(newValue) }
                     CountryMenu(country: $country)

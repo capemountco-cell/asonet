@@ -287,6 +287,7 @@ struct GlassField: View {
     @Binding var text: String
     var systemImage: String?
     var submitLabel: SubmitLabel = .done
+    var identifier: String = ""
     var onSubmit: () -> Void = {}
 
     var body: some View {
@@ -301,6 +302,7 @@ struct GlassField: View {
                 .autocorrectionDisabled()
                 .submitLabel(submitLabel)
                 .onSubmit(onSubmit)
+                .accessibilityIdentifier(identifier)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textTertiary).font(.system(size: 18))

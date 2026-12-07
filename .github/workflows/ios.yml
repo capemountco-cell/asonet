@@ -59,6 +59,7 @@ jobs:
             -project ASO.xcodeproj -scheme ASO \
             -destination "platform=iOS Simulator,id=$UDID" \
             -derivedDataPath build/test \
+            -only-testing:ASOTests \
             CODE_SIGNING_ALLOWED=NO | tee build-test.log | grep -E "Test Case|error:|warning: .*error|\*\* TEST" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" build-test.log
 
@@ -94,4 +95,72 @@ jobs:
         with:
           name: test-log
           path: ios/build-test.log
+          if-no-files-found: ignore
+
+  screenshots:
+    name: UI tour screenshots (iOS Simulator)
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Run UI tour and capture screenshots
+        env:
+          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/ios/screenshots
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=sorted([(k,v) for k,v in d.items() if 'iOS' in k], key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-')])
+          for k,v in reversed(ios):
+              phones=[x for x in v if x['name'].startswith('iPhone')]
+              if phones:
+                  pro=[x for x in phones if x['name']=='iPhone 16 Pro']
+                  print((pro or phones)[0]['udid']); sys.exit()
+          ")
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          mkdir -p screenshots
+          set -o pipefail
+          xcodebuild test \
+            -project ASO.xcodeproj -scheme ASO \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build/ui \
+            -resultBundlePath build/UITour.xcresult \
+            -only-testing:ASOUITests \
+            CODE_SIGNING_ALLOWED=NO | tee build-ui.log | grep -E "Test Case|error:|\*\* TEST" || true
+          # Fallback: pull attachments out of the result bundle if no PNGs were written directly.
+          if [ -z "$(ls -A screenshots 2>/dev/null)" ]; then
+            xcrun xcresulttool export attachments --path build/UITour.xcresult --output-path screenshots || true
+          fi
+          ls -la screenshots
+          grep -q "\*\* TEST SUCCEEDED \*\*" build-ui.log
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASO-screenshots
+          path: ios/screenshots
+          if-no-files-found: warn
+
+      - name: Upload UI test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-log
+          path: ios/build-ui.log
           if-no-files-found: ignore

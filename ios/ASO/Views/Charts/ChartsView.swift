@@ -35,6 +35,7 @@ struct ChartsView: View {
                             ForEach(filtered) { entry in
                                 Button { preview = entry } label: { ChartRow(entry: entry) }
                                     .buttonStyle(.plain)
+                                    .accessibilityIdentifier("chartRow")
                                 Divider().overlay(Theme.hairline)
                             }
                         }

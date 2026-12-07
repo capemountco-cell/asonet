@@ -33,6 +33,7 @@ struct DashboardView: View {
                             ForEach(apps) { app in
                                 NavigationLink(value: app) { AppCard(app: app) }
                                     .buttonStyle(.plain)
+                                    .accessibilityIdentifier("appCard")
                                     .contextMenu {
                                         Button { Task { await model.refresh(app) } } label: { Label("Refresh ranks", systemImage: "arrow.clockwise") }
                                         Button(role: .destructive) { model.deleteApp(app) } label: { Label("Stop tracking", systemImage: "trash") }
