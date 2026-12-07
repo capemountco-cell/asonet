@@ -243,6 +243,13 @@ struct KeywordDetailView: View {
                         .symbolSize(points.count == 1 ? 90 : 24)
                 }
                 .chartYScale(domain: .automatic(includesZero: false, reversed: true))
+                .chartXScale(domain: ChartDays.domain(points.map(\.date)))
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .day, count: points.count > 14 ? 7 : 2)) { _ in
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    }
+                }
                 .frame(height: 180)
                 if points.count < 2 {
                     Label("Checks on more days draw the line.", systemImage: "info.circle").font(.footnote).foregroundStyle(DS.textTertiary)

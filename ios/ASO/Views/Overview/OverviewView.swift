@@ -170,6 +170,13 @@ struct OverviewView: View {
                 .chartForegroundStyleScale(domain: series.map(\.name), range: Array(DS.series.prefix(max(series.count, 1))))
                 .chartYScale(domain: 0...max(10, (series.flatMap(\.points).map(\.value).max() ?? 0) * 1.2))
                 .chartLegend(series.count > 1 ? .visible : .hidden)
+                .chartXScale(domain: ChartDays.domain(series.flatMap(\.points).map(\.date)))
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .day, count: max(1, (series.flatMap(\.points).count > 14 ? 7 : 2)))) { _ in
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    }
+                }
                 .frame(height: 200)
                 if maxPoints < 2 {
                     Label("The line fills in as ranks are checked on more days.", systemImage: "info.circle")

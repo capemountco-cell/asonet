@@ -600,3 +600,15 @@ extension Int {
 extension Date {
     var relative: String { formatted(.relative(presentation: .named)) }
 }
+
+/// A date domain for daily charts: at least the last week, ending today, so a
+/// single check still shows as a day rather than hours.
+enum ChartDays {
+    static func domain(_ dates: [Date], minimumDays: Int = 7) -> ClosedRange<Date> {
+        let cal = Calendar.current
+        let end = cal.date(byAdding: .hour, value: 12, to: cal.startOfDay(for: Date())) ?? Date()
+        let floor = cal.date(byAdding: .day, value: -(minimumDays - 1), to: cal.startOfDay(for: Date())) ?? end
+        let start = min(dates.min().map { cal.startOfDay(for: $0) } ?? floor, floor)
+        return start...max(end, dates.max() ?? end)
+    }
+}
