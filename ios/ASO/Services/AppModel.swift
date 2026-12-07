@@ -76,6 +76,8 @@ final class AppModel {
     var marketCountry = ""
     var activeMarketCountry: String { marketCountry.isEmpty ? defaultCountry : marketCountry }
     var chartCategory: AppCategory?
+    /// Time window last picked on an app's Chart ranks tab (shared across apps).
+    var rankRange: ChartRange = .h24
     /// Keywords screen filter: nil = all apps.
     var keywordsAppFilter: PersistentIdentifier?
     var showAddApp = false

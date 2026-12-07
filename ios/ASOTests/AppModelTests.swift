@@ -101,7 +101,8 @@ final class AppModelTests: XCTestCase {
     }
 
     func testLaunchOptionsParsing() {
-        let o = LaunchOptions.parse(["ASO", "-seedApps", "1, 2,x", "-seedKeywords", "learn spanish, language", "-screen", "app-metadata", "-seedCompetitors", "2", "-chartCategory", "6018", "-research"])
+        let o = LaunchOptions.parse(["ASO", "-seedApps", "1, 2,x", "-seedKeywords", "learn spanish, language", "-screen", "app-metadata", "-seedCompetitors", "2", "-chartCategory", "6018", "-chartRange", "72H", "-research"])
+        XCTAssertEqual(o.chartRange, "72H")
         XCTAssertEqual(o.seedApps, [1, 2])
         XCTAssertEqual(o.seedKeywords, ["learn spanish", "language"])
         XCTAssertEqual(o.screen, "app-metadata")

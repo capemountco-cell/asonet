@@ -1,29 +1,59 @@
 import Foundation
 
-/// Time resolution for top-chart rank history.
-public enum ChartRange: String, CaseIterable, Codable, Sendable, Identifiable {
+/// How finely rank history is grouped.
+public enum ChartBucket: String, Codable, Sendable {
     case hour, day, week
+    /// "vs previous hour" etc.
+    public var noun: String { rawValue }
+}
+
+/// Time window for top-chart rank history. Hourly windows plot every hourly sample;
+/// longer windows group samples by day or week.
+public enum ChartRange: String, CaseIterable, Codable, Sendable, Identifiable {
+    case h24 = "24h", h48 = "48h", h72 = "72h", d7 = "7d", d30 = "30d", d90 = "90d", y1 = "1y"
     public var id: String { rawValue }
-    public var title: String {
+
+    /// Short label for pickers ("24H", "7D").
+    public var title: String { rawValue.uppercased() }
+
+    public var bucket: ChartBucket {
         switch self {
+        case .h24, .h48, .h72, .d7: return .hour
+        case .d30, .d90: return .day
+        case .y1: return .week
+        }
+    }
+
+    public var span: TimeInterval {
+        switch self {
+        case .h24: return 24 * 3600
+        case .h48: return 48 * 3600
+        case .h72: return 72 * 3600
+        case .d7: return 7 * 86_400
+        case .d30: return 30 * 86_400
+        case .d90: return 90 * 86_400
+        case .y1: return 365 * 86_400
+        }
+    }
+
+    public var periodLabel: String {
+        switch self {
+        case .h24: return "last 24 hours"
+        case .h48: return "last 48 hours"
+        case .h72: return "last 72 hours"
+        case .d7: return "last 7 days"
+        case .d30: return "last 30 days"
+        case .d90: return "last 90 days"
+        case .y1: return "last 12 months"
+        }
+    }
+
+    /// "Hourly", "Daily" or "Weekly" — the resolution of the points.
+    public var resolutionTitle: String {
+        switch bucket {
         case .hour: return "Hourly"
         case .day: return "Daily"
         case .week: return "Weekly"
-        }
-    }
-    /// How far back the server returns data.
-    public var span: TimeInterval {
-        switch self {
-        case .hour: return 48 * 3600
-        case .day: return 30 * 86_400
-        case .week: return 26 * 7 * 86_400
-        }
-    }
-    public var periodLabel: String {
-        switch self {
-        case .hour: return "last 48 hours"
-        case .day: return "last 30 days"
-        case .week: return "last 26 weeks"
         }
     }
 }
@@ -55,7 +85,7 @@ public struct ChartRankPoint: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// The rank plotted for a bucket: the latest sample for hourly, the average otherwise.
-    public func value(for range: ChartRange) -> Double { range == .hour ? Double(latest) : average }
+    public func value(for range: ChartRange) -> Double { range.bucket == .hour ? Double(latest) : average }
 }
 
 /// Rank history for one app in one chart (overall and its category).
@@ -83,6 +113,13 @@ public struct ChartRankHistory: Codable, Hashable, Sendable {
         let s = series(category: isCategory)
         guard s.count >= 2 else { return nil }
         return s[s.count - 2].latest - s[s.count - 1].latest
+    }
+
+    /// Movement across the whole window: first bucket versus the latest (positive = moved up).
+    public func windowChange(category isCategory: Bool) -> Int? {
+        let s = series(category: isCategory)
+        guard let first = s.first, let last = s.last, s.count >= 2 else { return nil }
+        return first.latest - last.latest
     }
 
     public func best(category isCategory: Bool) -> Int? { series(category: isCategory).map(\.best).min() }

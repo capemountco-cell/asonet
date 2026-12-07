@@ -330,7 +330,7 @@ struct ChartPositionsCard: View {
         }
         .card()
         .task(id: apps.map(\.appId)) {
-            for app in apps { _ = try? await model.loadChartHistory(app, kind: app.defaultChartKind, range: .hour) }
+            for app in apps { _ = try? await model.loadChartHistory(app, kind: app.defaultChartKind, range: .h24) }
         }
     }
 }
@@ -341,7 +341,7 @@ struct ChartPositionRow: View {
 
     var body: some View {
         let kind = app.defaultChartKind
-        let h = model.cachedChartHistory(app, kind: kind, range: .hour)
+        let h = model.cachedChartHistory(app, kind: kind, range: .h24)
         HStack(spacing: 12) {
             AppIcon(url: app.iconURL, size: 40)
             VStack(alignment: .leading, spacing: 2) {

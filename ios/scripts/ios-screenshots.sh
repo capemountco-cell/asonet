@@ -60,6 +60,7 @@ tour() { # prefix
   shoot "${p}01-overview" overview 6
   shoot "${p}02-app-keywords" app-keywords 6
   shoot "${p}02b-app-rankings" app-rankings 8
+  shoot "${p}02c-app-rankings-7d" app-rankings 8 -chartRange 7d
   shoot "${p}03-keyword-detail" keyword 12
   shoot "${p}04-app-metadata" app-metadata 6
   shoot "${p}05-app-competitors" app-competitors 6

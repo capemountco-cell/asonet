@@ -57,6 +57,7 @@ shoot() { # name screen wait [args]
 shoot 01-overview overview 8
 shoot 02-app-keywords app-keywords 8
 shoot 02b-app-rankings app-rankings 10
+shoot 02c-app-rankings-72h app-rankings 10 -chartRange 72h
 shoot 03-keyword-detail keyword 14
 shoot 04-app-metadata app-metadata 8
 shoot 05-app-competitors app-competitors 8

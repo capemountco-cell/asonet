@@ -2,20 +2,24 @@ import SwiftUI
 import Charts
 import ASOKit
 
-/// Top-chart rank history for one app: hourly / daily / weekly movement in the
+/// Top-chart rank history for one app: hour-by-hour movement over the last 24–72 hours
+/// or 7 days, and daily / weekly movement over 30 days, 90 days and a year, in the
 /// overall chart and in the app's own category.
 struct ChartRanksSection: View {
     static let graphAnchor = "chart-ranks-controls"
     @Environment(AppModel.self) private var model
     let app: TrackedApp
 
-    @State private var range: ChartRange = .hour
     @State private var kind: ChartKind?
     @State private var loading = false
     @State private var error: String?
+    @State private var selectedDate: Date?
+    @State private var showAllRows = false
 
     private var chart: ChartKind { kind ?? app.defaultChartKind }
     private var history: ChartRankHistory? { model.cachedChartHistory(app, kind: chart, range: range) }
+    private var bucket: ChartBucket { range.bucket }
+    private var range: ChartRange { model.rankRange }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -28,7 +32,11 @@ struct ChartRanksSection: View {
             tableCard
             footer
         }
-        .task(id: "\(chart.rawValue)-\(range.rawValue)") { await load() }
+        .task(id: "\(chart.rawValue)-\(range.rawValue)") {
+            selectedDate = nil
+            showAllRows = false
+            await load()
+        }
     }
 
     private func load() async {
@@ -46,7 +54,7 @@ struct ChartRanksSection: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Resolution", selection: $range) {
+            Picker("Time range", selection: Binding(get: { model.rankRange }, set: { model.rankRange = $0 })) {
                 ForEach(ChartRange.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -67,9 +75,9 @@ struct ChartRanksSection: View {
 
     private var kpis: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            KPITile(label: "Overall · Top \(chart.title)", value: rankText(category: false), delta: history?.change(category: false),
+            KPITile(label: "Overall · Top \(chart.title)", value: rankText(category: false), delta: history?.windowChange(category: false),
                     footnote: footnote(category: false), systemImage: "chart.line.uptrend.xyaxis")
-            KPITile(label: app.categoryName, value: rankText(category: true), delta: history?.change(category: true),
+            KPITile(label: app.categoryName, value: rankText(category: true), delta: history?.windowChange(category: true),
                     footnote: footnote(category: true), systemImage: "square.grid.2x2", tint: DS.series[1])
             KPITile(label: "Best overall", value: history?.best(category: false).map { "#\($0)" } ?? "—",
                     footnote: range.periodLabel, systemImage: "trophy", tint: DS.gold)
@@ -86,7 +94,9 @@ struct ChartRanksSection: View {
 
     private func footnote(category: Bool) -> String {
         guard let history else { return "Loading…" }
-        if history.current(category: category) != nil { return range == .hour ? "vs previous hour" : (range == .day ? "vs previous day" : "vs previous week") }
+        if history.current(category: category) != nil {
+            return history.windowChange(category: category) == nil ? "now" : "over \(range.title)"
+        }
         return history.isUnranked(category: category) ? "not in top 200" : "no samples yet"
     }
 
@@ -106,19 +116,29 @@ struct ChartRanksSection: View {
         return overall + category
     }
 
+    /// Hourly windows always show the full window; longer windows start where history starts.
     private var xDomain: ClosedRange<Date> {
         let now = Date()
-        let dates = plots.map(\.t)
-        let minSpan: TimeInterval = range == .hour ? 12 * 3600 : (range == .day ? 7 * 86_400 : 8 * 7 * 86_400)
-        let lo = min(dates.min() ?? now, now.addingTimeInterval(-minSpan))
-        let pad: TimeInterval = range == .hour ? 1800 : (range == .day ? 43_200 : 3 * 86_400)
-        let hi = max(dates.max() ?? now, now)
-        return lo.addingTimeInterval(-pad)...hi.addingTimeInterval(pad)
+        let windowStart = now.addingTimeInterval(-range.span)
+        let pad: TimeInterval
+        let lo: Date
+        switch bucket {
+        case .hour:
+            pad = 1800
+            lo = windowStart
+        case .day, .week:
+            pad = bucket == .day ? 43_200 : 3 * 86_400
+            let first = plots.map(\.t).min() ?? now
+            let minimum: TimeInterval = bucket == .day ? 7 * 86_400 : 8 * 7 * 86_400
+            lo = max(windowStart, min(first, now.addingTimeInterval(-minimum)))
+        }
+        return lo.addingTimeInterval(-pad)...now.addingTimeInterval(pad)
     }
 
     private var chartCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("\(range.title) movement", subtitle: "Top \(chart.title) · \(app.storefront.flag) \(app.storefront.name) · \(range.periodLabel)")
+            SectionTitle("\(range.resolutionTitle) movement · \(range.title)",
+                         subtitle: "Top \(chart.title) · \(app.storefront.flag) \(app.storefront.name) · \(range.periodLabel)")
             let data = plots
             if data.isEmpty {
                 VStack(spacing: 8) {
@@ -127,14 +147,24 @@ struct ChartRanksSection: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 200)
             } else {
-                Chart(data) { p in
-                    LineMark(x: .value("Time", p.t), y: .value("Rank", p.rank))
-                        .foregroundStyle(by: .value("Chart", p.series))
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
-                    PointMark(x: .value("Time", p.t), y: .value("Rank", p.rank))
-                        .foregroundStyle(by: .value("Chart", p.series))
-                        .symbolSize(data.count <= 4 ? 70 : 18)
+                Chart {
+                    ForEach(data) { p in
+                        LineMark(x: .value("Time", p.t), y: .value("Rank", p.rank))
+                            .foregroundStyle(by: .value("Chart", p.series))
+                            .interpolationMethod(.monotone)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        PointMark(x: .value("Time", p.t), y: .value("Rank", p.rank))
+                            .foregroundStyle(by: .value("Chart", p.series))
+                            .symbolSize(data.count <= 6 ? 70 : (data.count > 200 ? 0 : 16))
+                    }
+                    if let row = selectedRow {
+                        RuleMark(x: .value("Selected", row.t))
+                            .foregroundStyle(DS.textTertiary.opacity(0.6))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                                selectionCallout(row)
+                            }
+                    }
                 }
                 .chartForegroundStyleScale(["Overall": DS.accent, app.categoryName: DS.series[1]])
                 .chartYScale(domain: .automatic(includesZero: false, reversed: true))
@@ -146,9 +176,14 @@ struct ChartRanksSection: View {
                 }
                 .chartXScale(domain: xDomain)
                 .chartXAxis { xAxis }
+                .chartXSelection(value: $selectedDate)
                 .chartLegend(position: .top, alignment: .leading)
-                .frame(height: DS.isMac ? 280 : 230)
+                .padding(.top, selectedRow == nil ? 0 : 44)
+                .frame(height: (DS.isMac ? 280 : 230) + (selectedRow == nil ? 0 : 44))
                 .accessibilityIdentifier("chart-rank-graph")
+                Label(DS.isMac ? "Hover or drag across the chart to read the rank at any point." : "Touch and drag across the chart to read the rank at any point.",
+                      systemImage: "hand.point.up.left")
+                    .font(.footnote).foregroundStyle(DS.textTertiary)
             }
         }
         .card()
@@ -157,14 +192,53 @@ struct ChartRanksSection: View {
     private var xAxis: some AxisContent {
         AxisMarks(values: .automatic(desiredCount: DS.isMac ? 8 : 5)) { _ in
             AxisGridLine()
-            AxisValueLabel(format: range == .hour ? Date.FormatStyle.dateTime.hour() : Date.FormatStyle.dateTime.month(.abbreviated).day())
+            AxisValueLabel(format: axisFormat)
         }
+    }
+
+    private var axisFormat: Date.FormatStyle {
+        switch range {
+        case .h24, .h48: return .dateTime.hour()
+        case .h72, .d7: return .dateTime.weekday(.abbreviated).day()
+        case .d30, .d90: return .dateTime.month(.abbreviated).day()
+        case .y1: return .dateTime.month(.abbreviated)
+        }
+    }
+
+    private var selectedRow: Row? {
+        guard let selectedDate else { return nil }
+        return rows.min { abs($0.t.timeIntervalSince(selectedDate)) < abs($1.t.timeIntervalSince(selectedDate)) }
+    }
+
+    private func selectionCallout(_ row: Row) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label(row.t, long: true)).font(.caption.weight(.semibold)).foregroundStyle(DS.text)
+            HStack(spacing: 10) {
+                calloutValue("Overall", row.overall, color: DS.accent)
+                calloutValue(app.categoryName, row.category, color: DS.series[1])
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(DS.cardRaised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DS.border))
+    }
+
+    private func calloutValue(_ title: String, _ p: ChartRankPoint?, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(title).font(.caption2).foregroundStyle(DS.textSecondary).lineLimit(1)
+            Text(p.map { rankLabel($0) } ?? "200+").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(DS.text)
+        }
+    }
+
+    private func rankLabel(_ p: ChartRankPoint) -> String {
+        bucket == .hour ? "#\(p.latest)" : String(format: "#%.0f", p.average)
     }
 
     private var emptyMessage: String {
         guard let history else { return loading ? "Loading chart history…" : "No chart history yet." }
         if history.lastSampledAt == nil { return "Sampling has started. The first hourly snapshot appears within the hour." }
-        return "\(app.name) isn't in the top 200 \(chart.title.lowercased()) apps overall or in \(app.categoryName) right now. It's checked every hour."
+        return "\(app.name) isn't in the top 200 \(chart.title.lowercased()) apps overall or in \(app.categoryName) in the \(range.periodLabel). It's checked every hour."
     }
 
     // MARK: Table
@@ -187,36 +261,49 @@ struct ChartRanksSection: View {
     @ViewBuilder private var tableCard: some View {
         let all = rows
         if !all.isEmpty {
+            let limit = 12
+            let shown = showAllRows ? all : Array(all.prefix(limit))
             VStack(alignment: .leading, spacing: 0) {
-                SectionTitle(range == .hour ? "Hour by hour" : (range == .day ? "Day by day" : "Week by week"))
+                SectionTitle(bucket == .hour ? "Hour by hour" : (bucket == .day ? "Day by day" : "Week by week"),
+                             subtitle: "\(all.count) \(bucket.noun)\(all.count == 1 ? "" : "s") with data · \(range.periodLabel)")
                     .padding(.bottom, 10)
                 HStack {
-                    Text(range == .hour ? "Hour" : (range == .day ? "Day" : "Week of")).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Overall").frame(width: 84, alignment: .trailing)
-                    Text(app.categoryName).lineLimit(1).frame(width: 96, alignment: .trailing)
+                    Text(bucket == .hour ? "Hour" : (bucket == .day ? "Day" : "Week of")).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Overall").frame(width: 92, alignment: .trailing)
+                    Text(app.categoryName).lineLimit(1).frame(width: 100, alignment: .trailing)
                 }
                 .font(.dsLabel).foregroundStyle(DS.textTertiary)
                 .padding(.vertical, 6)
-                let shown = Array(all.prefix(range == .hour ? 24 : 30))
                 ForEach(Array(shown.enumerated()), id: \.element.id) { i, row in
+                    let older = i + 1 < all.count ? all[i + 1] : nil
                     Divider()
                     HStack {
-                        Text(label(row.t)).font(.subheadline).foregroundStyle(DS.text).frame(maxWidth: .infinity, alignment: .leading)
-                        cell(row.overall, previous: i + 1 < shown.count ? shown[i + 1].overall : nil).frame(width: 84, alignment: .trailing)
-                        cell(row.category, previous: i + 1 < shown.count ? shown[i + 1].category : nil).frame(width: 96, alignment: .trailing)
+                        Text(label(row.t, long: false)).font(.subheadline).foregroundStyle(DS.text).frame(maxWidth: .infinity, alignment: .leading)
+                        cell(row.overall, previous: older?.overall).frame(width: 92, alignment: .trailing)
+                        cell(row.category, previous: older?.category).frame(width: 100, alignment: .trailing)
                     }
                     .frame(minHeight: DS.minTouch)
+                }
+                if all.count > limit {
+                    Divider()
+                    Button(showAllRows ? "Show fewer" : "Show all \(all.count) \(bucket.noun)s") {
+                        withAnimation { showAllRows.toggle() }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: DS.minTouch)
                 }
             }
             .card()
         }
     }
 
-    private func label(_ t: Date) -> String {
-        switch range {
-        case .hour: return t.formatted(.dateTime.weekday(.abbreviated).hour())
+    private func label(_ t: Date, long: Bool) -> String {
+        switch bucket {
+        case .hour:
+            return long ? t.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                        : t.formatted(.dateTime.weekday(.abbreviated).day().hour())
         case .day: return t.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        case .week: return t.formatted(.dateTime.month(.abbreviated).day())
+        case .week: return (long ? "Week of " : "") + t.formatted(.dateTime.month(.abbreviated).day())
         }
     }
 
@@ -226,7 +313,7 @@ struct ChartRanksSection: View {
                 if let previous, previous.latest != p.latest {
                     DeltaBadge(delta: previous.latest - p.latest)
                 }
-                Text(range == .hour ? "#\(p.latest)" : String(format: "#%.0f", p.average))
+                Text(rankLabel(p))
                     .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(DS.rankColor(p.latest))
             }
         } else {
@@ -238,29 +325,35 @@ struct ChartRanksSection: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Button {
-                    model.showChart(chart, categoryId: app.genreId, country: app.country)
-                } label: { Label("Open \(app.categoryName) chart", systemImage: "list.number") }
-                    .buttonStyle(PrimaryButtonStyle(fullWidth: false, prominent: false))
-                Button {
-                    model.showChart(chart, categoryId: nil, country: app.country)
-                } label: { Label("Overall chart", systemImage: "chart.bar") }
-                    .buttonStyle(PrimaryButtonStyle(fullWidth: false, prominent: false))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { chartButtons }
+                VStack(alignment: .leading, spacing: 10) { chartButtons }
             }
             if let history {
                 Text(sampleNote(history)).font(.footnote).foregroundStyle(DS.textTertiary)
             }
-            Text(range == .hour ? "Hourly points show the rank at each sample." : "\(range.title) points show the average rank across that period's hourly samples.")
+            Text(bucket == .hour ? "Each point is the rank at that hour's sample."
+                                 : "Each point is the average rank across that \(bucket.noun)'s hourly samples; the table shows the same.")
                 .font(.footnote).foregroundStyle(DS.textTertiary)
         }
+    }
+
+    @ViewBuilder private var chartButtons: some View {
+        Button {
+            model.showChart(chart, categoryId: app.genreId, country: app.country)
+        } label: { Label("Open \(app.categoryName) chart", systemImage: "list.number") }
+            .buttonStyle(PrimaryButtonStyle(fullWidth: false, prominent: false))
+        Button {
+            model.showChart(chart, categoryId: nil, country: app.country)
+        } label: { Label("Overall chart", systemImage: "chart.bar") }
+            .buttonStyle(PrimaryButtonStyle(fullWidth: false, prominent: false))
     }
 
     private func sampleNote(_ h: ChartRankHistory) -> String {
         var parts: [String] = []
         if let since = h.watchingSince { parts.append("Sampled hourly since \(since.formatted(date: .abbreviated, time: .shortened))") }
         if let last = h.lastSampledAt { parts.append("last sample \(last.relative)") }
-        parts.append("Apple doesn't publish chart history, so it builds from the first sample.")
+        parts.append("Apple doesn't publish chart history, so longer ranges fill in as samples build up.")
         return parts.joined(separator: " · ")
     }
 }

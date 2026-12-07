@@ -8,7 +8,9 @@
 //
 // Actions (POST JSON):
 //   watch   { apps: [{ appId, country, genreId }] }  start sampling (and sample now)
-//   history { appId, country, chart, range: "hour"|"day"|"week", genreId? }
+//   history { appId, country, chart, range, genreId? }
+//           range: "24h" | "48h" | "72h" | "7d" (hourly points), "30d" | "90d" (daily),
+//                  "1y" (weekly); legacy "hour" | "day" | "week" still accepted
 //   collect (header x-aso-cron: <token>)              run one sampling pass
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 
@@ -19,10 +21,18 @@ const FEED: Record<Chart, string> = {
   toppaid: "toppaidapplications",
   topgrossing: "topgrossingapplications",
 };
+const H = 3600_000, D = 86_400_000;
 const RANGES: Record<string, { bucket: string; ms: number }> = {
-  hour: { bucket: "hour", ms: 48 * 3600_000 },
-  day: { bucket: "day", ms: 30 * 86_400_000 },
-  week: { bucket: "week", ms: 26 * 7 * 86_400_000 },
+  "24h": { bucket: "hour", ms: 24 * H },
+  "48h": { bucket: "hour", ms: 48 * H },
+  "72h": { bucket: "hour", ms: 72 * H },
+  "7d": { bucket: "hour", ms: 7 * D },
+  "30d": { bucket: "day", ms: 30 * D },
+  "90d": { bucket: "day", ms: 90 * D },
+  "1y": { bucket: "week", ms: 365 * D },
+  hour: { bucket: "hour", ms: 48 * H },
+  day: { bucket: "day", ms: 30 * D },
+  week: { bucket: "week", ms: 26 * 7 * D },
 };
 const MIN_RESAMPLE_MS = 45 * 60_000;
 

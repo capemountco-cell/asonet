@@ -249,7 +249,7 @@ final class ChartRankTests: XCTestCase {
           {"t":"2026-12-07T15:00:00+00:00","genreId":0,"best":20,"average":21.5,"latest":21,"samples":2},
           {"t":"2026-12-07T15:00:00+00:00","genreId":6017,"best":1,"average":1,"latest":1,"samples":1}]}
         """
-        let h = try ChartRankClient.decodeHistory(Data(json.utf8), range: .hour)
+        let h = try ChartRankClient.decodeHistory(Data(json.utf8), range: .h48)
         XCTAssertEqual(h.genreId, 6017)
         XCTAssertNotNil(h.watchingSince, "microsecond timestamps parse")
         XCTAssertNotNil(h.lastSampledAt)
@@ -260,26 +260,39 @@ final class ChartRankTests: XCTestCase {
         XCTAssertEqual(h.change(category: true), 1)
         XCTAssertEqual(h.best(category: false), 20)
         XCTAssertFalse(h.isUnranked(category: true))
-        XCTAssertEqual(h.overall.last?.value(for: .hour), 21)
-        XCTAssertEqual(h.overall.last?.value(for: .day), 21.5)
+        XCTAssertEqual(h.overall.last?.value(for: .h24), 21)
+        XCTAssertEqual(h.overall.last?.value(for: .d30), 21.5)
+        XCTAssertEqual(h.windowChange(category: false), 3)
+    }
+
+    func testRangesMapToBuckets() {
+        XCTAssertEqual(ChartRange.allCases.map(\.rawValue), ["24h", "48h", "72h", "7d", "30d", "90d", "1y"])
+        XCTAssertEqual(ChartRange.h72.bucket, .hour)
+        XCTAssertEqual(ChartRange.d7.bucket, .hour)
+        XCTAssertEqual(ChartRange.d30.bucket, .day)
+        XCTAssertEqual(ChartRange.y1.bucket, .week)
+        XCTAssertEqual(ChartRange.h72.span, 72 * 3600)
+        let p = ChartRankPoint(t: Date(), genreId: 0, best: 3, average: 4.5, latest: 5, samples: 2)
+        XCTAssertEqual(p.value(for: .h24), 5)
+        XCTAssertEqual(p.value(for: .d30), 4.5)
     }
 
     func testUnrankedAndErrors() throws {
-        let h = try ChartRankClient.decodeHistory(Data(#"{"ok":true,"genreId":6017,"lastSampledAt":"2026-12-07T15:07:00+00:00","points":[]}"#.utf8), range: .day)
+        let h = try ChartRankClient.decodeHistory(Data(#"{"ok":true,"genreId":6017,"lastSampledAt":"2026-12-07T15:07:00+00:00","points":[]}"#.utf8), range: .d30)
         XCTAssertTrue(h.isUnranked(category: false))
         XCTAssertNil(h.change(category: true))
-        XCTAssertThrowsError(try ChartRankClient.decodeHistory(Data(#"{"ok":false,"error":"Invalid request."}"#.utf8), range: .day))
+        XCTAssertThrowsError(try ChartRankClient.decodeHistory(Data(#"{"ok":false,"error":"Invalid request."}"#.utf8), range: .d30))
     }
 
     func testRequestShape() throws {
         let client = ChartRankClient(endpoint: URL(string: "https://example.com/aso-charts")!, anonKey: "pk")
-        let req = try client.makeRequest(ChartRankClient.HistoryBody(appId: 1, country: "us", chart: ChartKind.topGrossing.serviceName, range: ChartRange.week.rawValue, genreId: 6017))
+        let req = try client.makeRequest(ChartRankClient.HistoryBody(appId: 1, country: "us", chart: ChartKind.topGrossing.serviceName, range: ChartRange.y1.rawValue, genreId: 6017))
         XCTAssertEqual(req.httpMethod, "POST")
         XCTAssertEqual(req.value(forHTTPHeaderField: "apikey"), "pk")
         let body = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: Any]
         XCTAssertEqual(body["action"] as? String, "history")
         XCTAssertEqual(body["chart"] as? String, "topgrossing")
-        XCTAssertEqual(body["range"] as? String, "week")
+        XCTAssertEqual(body["range"] as? String, "1y")
     }
 
     func testLookupParsesGenreId() throws {

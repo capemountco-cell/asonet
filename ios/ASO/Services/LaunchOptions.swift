@@ -15,6 +15,7 @@ struct LaunchOptions: Equatable {
     var research: String?
     var chartKind: String?
     var chartCategory: Int?
+    var chartRange: String?
     var country: String?
 
     var isEmpty: Bool { self == LaunchOptions() }
@@ -39,6 +40,7 @@ struct LaunchOptions: Equatable {
         o.research = value("research")
         o.chartKind = value("chartKind")
         o.chartCategory = value("chartCategory").flatMap(Int.init)
+        o.chartRange = value("chartRange")
         o.country = value("country")
         return o
     }
@@ -58,6 +60,7 @@ extension AppModel {
             chartKind = k
         }
         if let cat = o.chartCategory { chartCategory = AppCategory.all.first { $0.id == cat } }
+        if let r = o.chartRange.flatMap({ ChartRange(rawValue: $0.lowercased()) }) { rankRange = r }
 
         if !o.seedApps.isEmpty {
             hasOnboarded = true
