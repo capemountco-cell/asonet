@@ -1,0 +1,9 @@
+build/
+dist/
+Payload/
+*.xcodeproj
+ASO/Info.plist
+ASOKit/.build/
+ASOKit/.swiftpm/
+*.ipa
+build-test.log

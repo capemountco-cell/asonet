@@ -1,0 +1,102 @@
+import XCTest
+import SwiftData
+import ASOKit
+@testable import ASO
+
+@MainActor
+final class AppModelTests: XCTestCase {
+    private func makeModel() throws -> AppModel {
+        let schema = Schema(ASOSchema.models)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
+        let defaults = UserDefaults(suiteName: "aso.tests.\(UUID().uuidString)")!
+        let model = AppModel(context: ModelContext(container), defaults: defaults, identity: DeviceIdentity.generate())
+        model.autoBackup = false
+        return model
+    }
+
+    private func storeApp(_ id: Int, _ name: String = "Snap Photo Editor") -> StoreApp {
+        StoreApp(id: id, name: name, developer: "Dev", description: "Edit photos. Photo filters and collage maker. Photo filters for selfies.")
+    }
+
+    func testAddAppSeedsKeywordsAndDedupes() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(1), country: "us")
+        XCTAssertFalse(app.keywords.isEmpty, "starter keywords from metadata")
+        let again = model.addApp(storeApp(1), country: "us")
+        XCTAssertEqual(app.persistentModelID, again.persistentModelID)
+        XCTAssertEqual(model.apps().count, 1)
+        model.addApp(storeApp(1), country: "gb")
+        XCTAssertEqual(model.apps().count, 2, "same app in another country is tracked separately")
+    }
+
+    func testAddKeywordsNormalisesAndRejectsBadInput() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(1), country: "us", seedKeywords: false)
+        let added = model.addKeywords(["Photo Editor", "photo editor", "  ", "a", "one two three four five six", "Collage!"], to: app)
+        XCTAssertEqual(added, 2)
+        XCTAssertEqual(Set(app.keywords.map(\.term)), ["photo editor", "collage"])
+        XCTAssertEqual(AppModel.parseKeywordInput("a, b\nc;d"), ["a", "b", "c", "d"])
+    }
+
+    func testRecordRanksAndChange() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(42), country: "us", seedKeywords: false)
+        model.addCompetitor(storeApp(7, "Rival"), to: app)
+        model.addKeywords(["photo editor"], to: app)
+        let keyword = try XCTUnwrap(app.keywords.first)
+        let results = [storeApp(7, "Rival"), storeApp(3, "X"), storeApp(42)]
+        let yesterday = Date().addingTimeInterval(-86_400)
+        model.record(results: [storeApp(9)] + results + [storeApp(10)], for: keyword, in: app, at: yesterday)
+        model.record(results: results, for: keyword, in: app)
+        XCTAssertEqual(keyword.currentPosition, 3)
+        XCTAssertEqual(keyword.change, 1, "moved from #4 to #3")
+        XCTAssertEqual(keyword.competitorPositions[7], 1)
+        // Re-checking the same day replaces the snapshot.
+        model.record(results: [storeApp(42)], for: keyword, in: app)
+        XCTAssertEqual(keyword.snapshots.count, 2)
+        XCTAssertEqual(keyword.currentPosition, 1)
+        XCTAssertGreaterThan(app.visibility, 0)
+        XCTAssertEqual(app.visibilityHistory(days: 7).count, 2)
+    }
+
+    func testBackupRoundTrip() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(42), country: "us", seedKeywords: false)
+        model.addCompetitor(storeApp(7, "Rival"), to: app)
+        model.addKeywords(["photo editor", "collage"], to: app)
+        app.draftKeywords = "filters,selfie"
+        let keyword = try XCTUnwrap(app.keywords.first { $0.term == "photo editor" })
+        model.record(results: [storeApp(7), storeApp(42)], for: keyword, in: app)
+        model.apply(score: KeywordScore(volume: 50, difficulty: 40, opportunity: 60, resultCount: 200), to: keyword)
+
+        let backup = model.makeBackup()
+        let data = try backup.encoded()
+        let other = try makeModel()
+        other.importBackup(try WorkspaceBackup.decode(data))
+        let restored = try XCTUnwrap(other.apps().first)
+        XCTAssertEqual(restored.appId, 42)
+        XCTAssertEqual(restored.draftKeywords, "filters,selfie")
+        XCTAssertEqual(restored.competitors.map(\.id), [7])
+        let rk = try XCTUnwrap(restored.keywords.first { $0.term == "photo editor" })
+        XCTAssertEqual(rk.currentPosition, 2)
+        XCTAssertEqual(rk.volume, 50)
+        XCTAssertEqual(rk.competitorPositions[7], 1)
+        XCTAssertEqual(other.makeBackup().apps.first?.keywords.count, 2)
+    }
+
+    func testRecoveryCodeParsing() {
+        let id = DeviceIdentity.generate()
+        XCTAssertEqual(DeviceIdentity.parse(recoveryCode: "  \(id.recoveryCode)\n"), id)
+        XCTAssertNil(DeviceIdentity.parse(recoveryCode: "nope"))
+        XCTAssertNil(DeviceIdentity.parse(recoveryCode: "ASO1-short.secret"))
+    }
+
+    func testDeleteAppCascades() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(1), country: "us", seedKeywords: false)
+        model.addKeywords(["photo editor"], to: app)
+        model.deleteApp(app)
+        XCTAssertTrue(model.apps().isEmpty)
+        XCTAssertEqual(try model.context.fetchCount(FetchDescriptor<TrackedKeyword>()), 0)
+    }
+}

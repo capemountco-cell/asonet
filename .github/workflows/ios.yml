@@ -1,0 +1,97 @@
+name: iOS build
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and package unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: ASOKit unit tests (Swift package)
+        working-directory: ios/ASOKit
+        run: swift test
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: App unit tests (iOS Simulator)
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=[(k,v) for k,v in d.items() if 'iOS' in k]
+          ios.sort(key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-')])
+          for k,v in reversed(ios):
+              for dev in v:
+                  if dev['name'].startswith('iPhone'):
+                      print(dev['udid']); sys.exit()
+          ")
+          echo "Simulator: $UDID"
+          set -o pipefail
+          xcodebuild test \
+            -project ASO.xcodeproj -scheme ASO \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build/test \
+            CODE_SIGNING_ALLOWED=NO | tee build-test.log | grep -E "Test Case|error:|warning: .*error|\*\* TEST" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" build-test.log
+
+      - name: Build Release for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ASO.xcodeproj -scheme ASO -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" \
+            -derivedDataPath build/release \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 30
+
+      - name: Package IPA
+        run: |
+          APP=build/release/Build/Products/Release-iphoneos/ASO.app
+          test -d "$APP"
+          rm -rf Payload dist && mkdir -p Payload dist
+          cp -R "$APP" Payload/
+          zip -qry dist/ASO.ipa Payload
+          ls -lh dist/ASO.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASO-ipa
+          path: ios/dist/ASO.ipa
+          if-no-files-found: error
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: ios/build-test.log
+          if-no-files-found: ignore

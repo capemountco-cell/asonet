@@ -1,0 +1,231 @@
+import XCTest
+@testable import ASOKit
+
+final class TextTests: XCTestCase {
+    func testNormalize() {
+        XCTAssertEqual(TextNormalizer.normalize("  Photo-Editor™: Café & FILTERS!! "), "photo editor cafe filters")
+        XCTAssertEqual(TextNormalizer.tokenize("Hello,  World"), ["hello", "world"])
+        XCTAssertEqual(TextNormalizer.tokenize("   "), [])
+    }
+
+    func testSingularAndSameWord() {
+        XCTAssertEqual(TextNormalizer.singular("games"), "game")
+        XCTAssertEqual(TextNormalizer.singular("stories"), "story")
+        XCTAssertEqual(TextNormalizer.singular("glass"), "glass")
+        XCTAssertEqual(TextNormalizer.singular("boxes"), "box")
+        XCTAssertTrue(TextNormalizer.sameWord("filters", "filter"))
+        XCTAssertFalse(TextNormalizer.sameWord("photo", "video"))
+    }
+}
+
+final class ScoringTests: XCTestCase {
+    private func app(_ name: String, ratings: Int?) -> StoreApp {
+        StoreApp(id: Int.random(in: 1...999_999), name: name, developer: "Dev", ratingCount: ratings)
+    }
+
+    func testRatingStrength() {
+        XCTAssertEqual(Scoring.ratingStrength(0), 0)
+        XCTAssertEqual(Scoring.ratingStrength(500), 0)
+        XCTAssertEqual(Scoring.ratingStrength(1_000), 0, accuracy: 1e-9)
+        XCTAssertEqual(Scoring.ratingStrength(31_623), 0.5, accuracy: 0.001)
+        XCTAssertEqual(Scoring.ratingStrength(1_000_000), 1, accuracy: 1e-9)
+        XCTAssertEqual(Scoring.ratingStrength(50_000_000), 1)
+    }
+
+    func testTitleTargets() {
+        XCTAssertTrue(Scoring.titleTargets("Photo Editor - Filters", keyword: "photo editor"))
+        XCTAssertTrue(Scoring.titleTargets("Best Photo Editors", keyword: "photo editor"))
+        XCTAssertFalse(Scoring.titleTargets("Editor for Photo", keyword: "photo editor"))
+        XCTAssertFalse(Scoring.titleTargets("Anything", keyword: ""))
+    }
+
+    func testDifficulty() {
+        XCTAssertEqual(Scoring.difficulty(top10: [], keyword: "x"), 0)
+        // Weak page, no targeting -> base only.
+        let weak = (0..<10).map { _ in app("Random", ratings: 100) }
+        XCTAssertEqual(Scoring.difficulty(top10: weak, keyword: "photo editor"), 13)
+        // Max strength, full targeting -> 13 + 40 + 26 = 79.
+        let strong = (0..<10).map { _ in app("Photo Editor Pro", ratings: 2_000_000) }
+        XCTAssertEqual(Scoring.difficulty(top10: strong, keyword: "photo editor"), 79)
+    }
+
+    func testReachAndUntyped() {
+        XCTAssertEqual(Scoring.reachScore(.hit(prefixLength: 1, position: 1)), 6.8)
+        XCTAssertEqual(Scoring.reachScore(.hit(prefixLength: 20, position: 1)), 1.6)
+        XCTAssertEqual(Scoring.reachScore(.listed(position: 3)), 1)
+        XCTAssertEqual(Scoring.reachScore(.absent), 0.9)
+        XCTAssertNil(Scoring.reachScore(.unavailable))
+        XCTAssertEqual(Scoring.untypedShare(.hit(prefixLength: 3, position: 1), keyword: "photo editor")!, 0.75, accuracy: 1e-9)
+        XCTAssertEqual(Scoring.untypedShare(.absent, keyword: "x"), 0)
+    }
+
+    func testTrafficAndVolume() {
+        let top = (0..<10).map { _ in app("Photo Editor", ratings: 1_000_000) }
+        let popular = KeywordStats(keyword: "photo editor", resultCount: 200, top10: top, suggest: .hit(prefixLength: 2, position: 1))
+        // 0.5*4.8 + 1.5*(1-2/12) + 1.1*1 + 1.9*1 = 2.4 + 1.25 + 3.0 = 6.65
+        XCTAssertEqual(Scoring.traffic(popular), 6.65, accuracy: 0.001)
+        XCTAssertEqual(Scoring.volume(popular), 67)
+
+        let absent = KeywordStats(keyword: "photo editor", resultCount: 200, top10: top, suggest: .absent)
+        XCTAssertEqual(Scoring.traffic(absent), 1.5, accuracy: 1e-9)
+
+        let thin = KeywordStats(keyword: "zzqx", resultCount: 3, top10: top, suggest: .hit(prefixLength: 1, position: 1))
+        XCTAssertEqual(Scoring.traffic(thin), 1)
+
+        let none = KeywordStats(keyword: "zzqx", resultCount: 0, top10: [], suggest: .absent)
+        XCTAssertEqual(Scoring.traffic(none), 0)
+    }
+
+    func testOpportunity() {
+        XCTAssertEqual(Scoring.opportunity(volume: 30, difficulty: 20), 80)
+        XCTAssertEqual(Scoring.opportunity(volume: 90, difficulty: 100), 0)
+        XCTAssertEqual(Scoring.opportunity(volume: 0, difficulty: 0), 0)
+        XCTAssertEqual(Scoring.opportunity(volume: 15, difficulty: 0), Int(pow(0.5, 1.25) * 100))
+    }
+
+    func testVisibility() {
+        XCTAssertEqual(Scoring.visibility([]), 0)
+        XCTAssertEqual(Scoring.visibility([(volume: 50, position: 1)]), 100)
+        XCTAssertEqual(Scoring.visibility([(volume: 50, position: nil)]), 0)
+        XCTAssertEqual(Scoring.visibility([(volume: 50, position: 3)]), 50)
+        XCTAssertEqual(Scoring.visibility([(volume: 50, position: 1), (volume: 50, position: nil)]), 50)
+    }
+
+    func testProbePrefixesAndPositions() {
+        XCTAssertEqual(Scoring.probePrefixes(for: "Photo"), ["p", "ph", "pho", "phot", "photo"])
+        let long = Scoring.probePrefixes(for: "photo editor app")
+        XCTAssertEqual(long.count, 8) // 8 prefixes minus the one ending in a space, plus the full term
+        XCTAssertEqual(long.last, "photo editor app")
+        XCTAssertFalse(long.contains("photo "))
+        XCTAssertEqual(Scoring.hintPosition(["photo booth", "Photo Editor"], keyword: "photo editor"), 2)
+        XCTAssertNil(Scoring.hintPosition(["a"], keyword: "b"))
+        let results = [StoreApp(id: 5, name: "A", developer: ""), StoreApp(id: 9, name: "B", developer: "")]
+        XCTAssertEqual(Scoring.position(of: 9, in: results), 2)
+        XCTAssertNil(Scoring.position(of: 1, in: results))
+    }
+}
+
+final class MetadataTests: XCTestCase {
+    func testParseAndPack() {
+        let parsed = KeywordField.parse("photo, editor,Photo,,filters ")
+        XCTAssertEqual(parsed.phrases, ["photo", "editor", "filters"])
+        XCTAssertEqual(parsed.duplicatesRemoved, 1)
+        XCTAssertEqual(KeywordField.chars(["ab", "cd"]), 5)
+        let words = (0..<30).map { "word\($0)" }
+        let packed = KeywordField.pack(words)
+        XCTAssertLessThanOrEqual(KeywordField.chars(packed), 100)
+        XCTAssertGreaterThan(packed.count, 10)
+    }
+
+    func testOptimize() {
+        let out = KeywordField.optimize(field: "photo, editor, filters, filter, the, app, collage", title: "Snap Photo Editor", subtitle: "Pro filters", priority: ["retouch selfie"])
+        XCTAssertEqual(out, "retouch,selfie,collage")
+        XCTAssertFalse(out.contains(" "))
+    }
+
+    func testCoverage() {
+        let indexed = Coverage.indexedWords(title: "Snap Photo Editor", subtitle: "Filters & Effects", keywordField: "collage,selfie")
+        XCTAssertTrue(Coverage.isCovered("photo filter", indexed: indexed))
+        XCTAssertTrue(Coverage.isCovered("selfie editor", indexed: indexed))
+        XCTAssertFalse(Coverage.isCovered("video editor", indexed: indexed))
+        XCTAssertEqual(Coverage.missingWords("video editor for photos", indexed: indexed), ["video"])
+    }
+
+    func testLint() {
+        let issues = MetadataLint.lint(title: "Snap Photo Editor #1", subtitle: "Photo filters", keywordField: "photo, the, free, filter, filters, photo")
+        let rules = Set(issues.map(\.rule))
+        XCTAssertTrue(rules.contains("space-after-comma"))
+        XCTAssertTrue(rules.contains("duplicate"))
+        XCTAssertTrue(rules.contains("repeats-title"))
+        XCTAssertTrue(rules.contains("stopword"))
+        XCTAssertTrue(rules.contains("generic"))
+        XCTAssertTrue(rules.contains("rank-claim"))
+        XCTAssertEqual(issues.first?.severity, .warn) // no errors -> warnings first
+
+        let long = MetadataLint.lint(title: String(repeating: "a", count: 31), subtitle: "", keywordField: "")
+        XCTAssertTrue(long.contains { $0.rule == "over-limit" && $0.severity == .error })
+        XCTAssertEqual(long.first?.severity, .error)
+    }
+
+    func testKeywordIdeasAndIDParser() {
+        let ideas = KeywordIdeas.fromMetadata(name: "Snap Photo Editor", description: "Edit photos fast. Photo filters and photo filters for selfies. Collage maker.")
+        XCTAssertTrue(ideas.contains("photo"))
+        XCTAssertTrue(ideas.contains("photo filters"))
+        XCTAssertEqual(AppIDParser.parse("284882215"), 284882215)
+        XCTAssertEqual(AppIDParser.parse("https://apps.apple.com/us/app/facebook/id284882215?mt=8"), 284882215)
+        XCTAssertNil(AppIDParser.parse("hello"))
+    }
+}
+
+final class ParsingTests: XCTestCase {
+    private func fixture(_ name: String) throws -> Data {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+        return try Data(contentsOf: url)
+    }
+
+    func testSearchDecoding() throws {
+        let apps = try AppStoreParsing.apps(fromSearch: try fixture("search.json"))
+        XCTAssertGreaterThan(apps.count, 5)
+        let first = try XCTUnwrap(apps.first)
+        XCTAssertGreaterThan(first.id, 0)
+        XCTAssertFalse(first.name.isEmpty)
+        XCTAssertNotNil(first.iconURL)
+        XCTAssertNotNil(first.ratingCount)
+        XCTAssertNotNil(first.currentVersionReleaseDate)
+    }
+
+    func testHintsDecoding() throws {
+        let hints = try AppStoreParsing.hints(fromPlist: try fixture("hints.plist"))
+        XCTAssertGreaterThan(hints.count, 3)
+        XCTAssertTrue(hints.allSatisfy { $0.lowercased().hasPrefix("photo") || $0.lowercased().contains("photo") })
+    }
+
+    func testChartDecoding() throws {
+        let entries = try AppStoreParsing.chart(fromRSS: try fixture("chart.json"))
+        XCTAssertEqual(entries.count, 5)
+        XCTAssertEqual(entries.map(\.rank), [1, 2, 3, 4, 5])
+        XCTAssertTrue(entries[0].iconURL?.absoluteString.hasSuffix("200x200bb.png") ?? false)
+    }
+
+    func testReviewsDecoding() throws {
+        let reviews = try AppStoreParsing.reviews(fromRSS: try fixture("reviews.json"))
+        XCTAssertEqual(reviews.count, 5)
+        XCTAssertTrue(reviews.allSatisfy { (1...5).contains($0.rating) })
+        XCTAssertNotNil(reviews[0].date)
+    }
+
+    func testUpscaleArtwork() {
+        XCTAssertEqual(AppStoreParsing.upscaleArtwork("https://x/a/100x100bb.png", to: 200), "https://x/a/200x200bb.png")
+        XCTAssertEqual(AppStoreParsing.upscaleArtwork("https://x/a.png", to: 200), "https://x/a.png")
+    }
+}
+
+final class BackupTests: XCTestCase {
+    func testRoundTrip() throws {
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let backup = WorkspaceBackup(exportedAt: date, apps: [
+            .init(appId: 1, country: "us", name: "App", developer: "Dev", iconURL: nil, addedAt: date, competitorIds: [2, 3],
+                  draftTitle: "T", draftSubtitle: "S", draftKeywords: "a,b",
+                  keywords: [.init(term: "photo", addedAt: date, volume: 40, difficulty: 30, opportunity: 50, resultCount: 200,
+                                   competitorPositions: ["2": 4], snapshots: [.init(date: date, position: 7), .init(date: date, position: nil)])])
+        ])
+        let decoded = try WorkspaceBackup.decode(try backup.encoded())
+        XCTAssertEqual(decoded, backup)
+    }
+
+    func testSyncRequestShape() throws {
+        let client = CloudSyncClient(endpoint: URL(string: "https://example.com/fn")!, anonKey: "anon", deviceId: "dev", deviceSecret: "sec")
+        let request = try client.makeRequest(action: "restore", payload: nil)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "anon")
+        let body = try JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any]
+        XCTAssertEqual(body?["action"] as? String, "restore")
+        XCTAssertEqual(body?["deviceId"] as? String, "dev")
+    }
+
+    func testStorefront() {
+        XCTAssertEqual(Storefront.forCode("GB").storefrontId, 143444)
+        XCTAssertEqual(Storefront.forCode("zz").code, "us")
+        XCTAssertEqual(Storefront.us.flag, "🇺🇸")
+    }
+}
