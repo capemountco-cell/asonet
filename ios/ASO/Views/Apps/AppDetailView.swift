@@ -1,286 +1,331 @@
 import SwiftUI
-import Charts
+import SwiftData
 import ASOKit
 
 struct AppDetailView: View {
-    enum Section: String, CaseIterable, Identifiable {
-        case keywords = "Keywords", competitors = "Competitors", reviews = "Reviews", listing = "Listing"
-        var id: String { rawValue }
-    }
-    enum SortKey: String, CaseIterable, Identifiable {
-        case rank = "Rank", change = "Change", volume = "Volume", difficulty = "Difficulty", opportunity = "Opportunity", added = "Newest"
-        var id: String { rawValue }
-    }
-
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    let app: TrackedApp
-
-    @State private var section: Section = .keywords
-    @State private var sort: SortKey = .rank
+    @Bindable var app: TrackedApp
+    @State private var tab: AppModel.AppTab = .keywords
     @State private var showAddKeywords = false
     @State private var showAddCompetitor = false
     @State private var confirmDelete = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 header
-                actions
-                if let progress = model.refreshing[app.persistentModelID] {
-                    RefreshProgressPanel(progress: progress)
-                }
-                visibilityPanel
-                ChipRow(items: Section.allCases, title: { $0.rawValue }, selection: section) { section = $0 }
-                switch section {
-                case .keywords: keywordsSection
+                statsRow
+                TabStrip(selection: $tab)
+                switch tab {
+                case .keywords: KeywordsTable(app: app, showAdd: $showAddKeywords)
+                case .metadata: MetadataEditor(app: app)
                 case .competitors: CompetitorsSection(app: app, showAdd: $showAddCompetitor)
                 case .reviews: ReviewsSection(app: app)
                 case .listing: ListingSection(app: app)
                 }
             }
-            .padding(.horizontal, Theme.pagePadding)
-            .padding(.bottom, 40)
+            .padding(DS.gutter)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
         }
-        .refreshable { await model.refresh(app) }
-        .asoBackground()
+        .canvasBackground()
         .navigationTitle(app.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
+        .refreshable { await model.refresh(app) }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { Task { await model.refresh(app, force: true) } } label: { Label("Refresh ranks", systemImage: "arrow.clockwise") }
+                    .disabled(model.isRefreshing(app))
                 Menu {
-                    Button { Task { await model.refresh(app, force: true) } } label: { Label("Refresh ranks & rescore", systemImage: "arrow.clockwise") }
-                    if let url = app.storeURL { Button { openURL(url) } label: { Label("Open in App Store", systemImage: "arrow.up.right.square") } }
+                    Button { showAddKeywords = true } label: { Label("Add keywords", systemImage: "plus") }
+                    Button { showAddCompetitor = true } label: { Label("Add competitor", systemImage: "person.2") }
+                    if let url = app.storeURL {
+                        Button { openURL(url) } label: { Label("Open in App Store", systemImage: "arrow.up.right.square") }
+                    }
+                    Divider()
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Stop tracking", systemImage: "trash") }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("More")
+                } label: { Label("More", systemImage: "ellipsis.circle") }
             }
         }
         .sheet(isPresented: $showAddKeywords) { AddKeywordsSheet(app: app) }
-        .sheet(isPresented: $showAddCompetitor) {
-            CompetitorPickerSheet(app: app)
-        }
+        .sheet(isPresented: $showAddCompetitor) { CompetitorPickerSheet(app: app) }
         .confirmationDialog("Stop tracking \(app.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete app and its rank history", role: .destructive) {
+            Button("Stop tracking", role: .destructive) {
+                model.paths[.apps] = []
+                model.sidebarApp = nil
                 model.deleteApp(app)
-                dismiss()
             }
+        } message: { Text("Its keywords and rank history are deleted.") }
+        .onAppear {
+            if let pending = model.pendingAppTab { tab = pending; model.pendingAppTab = nil }
         }
     }
 
-    // MARK: Header
-
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            AppIconView(url: app.iconURL, size: 84)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(app.name).font(.asoTitle2).foregroundStyle(.white).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                Text(app.developer).font(.asoCaption).foregroundStyle(Theme.textSecondary).lineLimit(1)
-                HStack(spacing: 8) {
-                    if let r = app.rating {
-                        StarRating(rating: r, size: 11)
-                        Text(String(format: "%.1f", r)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                    }
-                    if let c = app.ratingCount {
-                        Text("(\(c.formatted(.number.notation(.compactName))))").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
+        HStack(alignment: .top, spacing: 14) {
+            AppIcon(url: app.iconURL, size: DS.isMac ? 84 : 72)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.name).font(.title3.weight(.bold)).foregroundStyle(DS.text).lineLimit(2)
+                Text(app.developer).font(.subheadline).foregroundStyle(DS.textSecondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    if let rating = app.rating {
+                        StarRating(rating: rating, size: 11)
+                        Text(String(format: "%.1f", rating)).font(.caption.weight(.semibold)).foregroundStyle(DS.text)
+                        if let count = app.ratingCount { Text("(\(count.compact))").font(.caption).foregroundStyle(DS.textTertiary) }
                     }
                 }
                 HStack(spacing: 6) {
-                    Pill(text: "\(app.storefront.flag) \(app.country.uppercased())")
-                    if let g = app.genre { Pill(text: g) }
+                    Tag(text: "\(app.storefront.flag) \(app.storefront.code.uppercased())")
+                    if let genre = app.genre { Tag(text: genre) }
+                    if let v = app.version { Tag(text: "v\(v)") }
                 }
+                .padding(.top, 2)
             }
+            Spacer(minLength: 0)
         }
-        .padding(.top, 8)
+        .card()
     }
 
-    private var actions: some View {
-        HStack(spacing: 10) {
-            Button {
-                Task { await model.refresh(app) }
-            } label: {
-                Label(model.isRefreshing(app) ? "Refreshing…" : "Refresh ranks", systemImage: "arrow.clockwise")
+    private var statsRow: some View {
+        let checked = app.lastRefreshed != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                KPITile(label: "Visibility", value: checked ? String(format: "%.1f", app.visibility) : "—", delta: app.visibilityDelta, footnote: "of 100", systemImage: "eye")
+                KPITile(label: "Top 10", value: checked ? "\(app.topTenCount)" : "—", footnote: "of \(app.keywords.count) keywords", systemImage: "trophy", tint: DS.gold)
+                KPITile(label: "Ranked", value: checked ? "\(app.rankedCount)" : "—", footnote: "in top 200", systemImage: "list.number", tint: DS.positive)
+                KPITile(label: "Average rank", value: app.averagePosition.map { String(format: "#%.0f", $0) } ?? "—", footnote: "ranked keywords", systemImage: "chart.bar", tint: DS.series[2])
             }
-            .buttonStyle(.pill(.primary, size: .medium))
-            .disabled(model.isRefreshing(app) || app.keywords.isEmpty)
-
-            Button { showAddKeywords = true } label: { Label("Keywords", systemImage: "plus") }
-                .buttonStyle(.pill(.secondary, size: .medium))
-        }
-    }
-
-    private var visibilityPanel: some View {
-        let history = app.visibilityHistory(days: 30)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Eyebrow("Visibility score")
-                    Text(String(format: "%.1f", app.visibility)).font(.system(size: 44, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
+            if let p = model.refreshing[app.persistentModelID] {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: p.fraction)
+                    Text("Checking “\(p.current)” · \(p.done) of \(p.total)").font(.footnote).foregroundStyle(DS.textSecondary)
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text("\(app.topTenCount) top-10").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.positive)
-                    Text("\(app.rankedCount) of \(app.keywords.count) ranked").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                }
-            }
-            if history.count >= 2 {
-                Chart(history, id: \.date) { point in
-                    AreaMark(x: .value("Day", point.date), y: .value("Visibility", point.value))
-                        .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
-                        .interpolationMethod(.monotone)
-                    LineMark(x: .value("Day", point.date), y: .value("Visibility", point.value))
-                        .foregroundStyle(Theme.accent)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .interpolationMethod(.monotone)
-                }
-                .chartYScale(domain: 0...max(10, (history.map(\.value).max() ?? 10) * 1.15))
-                .chartXAxis { AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()).foregroundStyle(Theme.textTertiary) } }
-                .chartYAxis {
-                    AxisMarks(position: .leading) { _ in
-                        AxisGridLine().foregroundStyle(Color.white.opacity(0.06))
-                        AxisValueLabel().foregroundStyle(Theme.textTertiary)
-                    }
-                }
-                .frame(height: 150)
-            } else {
-                Text("Traffic-weighted share of top positions across your keywords (0–100). The trend chart appears after checks on two different days.")
-                    .font(.asoCaption).foregroundStyle(Theme.textSecondary)
-            }
-        }
-        .glassPanel()
-    }
-
-    // MARK: Keywords
-
-    private var sortedKeywords: [TrackedKeyword] {
-        let k = app.keywords
-        switch sort {
-        case .rank: return k.sorted { ($0.currentPosition ?? 999, $0.term) < ($1.currentPosition ?? 999, $1.term) }
-        case .change: return k.sorted { ($0.change ?? 0) > ($1.change ?? 0) }
-        case .volume: return k.sorted { ($0.volume ?? -1) > ($1.volume ?? -1) }
-        case .difficulty: return k.sorted { ($0.difficulty ?? 999) < ($1.difficulty ?? 999) }
-        case .opportunity: return k.sorted { ($0.opportunity ?? -1) > ($1.opportunity ?? -1) }
-        case .added: return k.sorted { $0.addedAt > $1.addedAt }
-        }
-    }
-
-    @ViewBuilder private var keywordsSection: some View {
-        if app.keywords.isEmpty {
-            EmptyStatePanel(systemImage: "text.magnifyingglass", title: "No keywords yet",
-                            message: "Add the searches you want to rank for. We'll check your position daily.",
-                            actionTitle: "Add keywords") { showAddKeywords = true }
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Eyebrow("Sort by")
-                    Spacer()
-                    Menu {
-                        Picker("Sort", selection: $sort) { ForEach(SortKey.allCases) { Text($0.rawValue).tag($0) } }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(sort.rawValue).font(.system(size: 15, weight: .semibold))
-                            Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 44)
-                        .background(Theme.surfaceRaised, in: Capsule())
-                    }
-                }
-                HStack {
-                    Text("Keyword").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Vol").frame(width: 36)
-                    Text("Diff").frame(width: 36)
-                    Text("Rank").frame(width: 76, alignment: .trailing)
-                }
-                .font(.system(size: 11, weight: .semibold)).kerning(1.2).textCase(.uppercase)
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.horizontal, 16)
-                LazyVStack(spacing: 8) {
-                    ForEach(sortedKeywords) { keyword in
-                        NavigationLink {
-                            KeywordDetailView(keyword: keyword)
-                        } label: {
-                            KeywordRow(keyword: keyword)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("keywordRow")
-                        .contextMenu {
-                            Button { Task { await model.refresh(keyword: keyword) } } label: { Label("Check now", systemImage: "arrow.clockwise") }
-                            Button { UIPasteboard.general.string = keyword.term } label: { Label("Copy", systemImage: "doc.on.doc") }
-                            Button(role: .destructive) { model.deleteKeyword(keyword) } label: { Label("Remove", systemImage: "trash") }
-                        }
-                    }
-                }
-                Text("Long-press a keyword to check it now or remove it.").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                .card(padding: 12)
+            } else if let last = app.lastRefreshed {
+                Text("Ranks checked \(last.relative) in the \(app.storefront.name) App Store.").font(.footnote).foregroundStyle(DS.textTertiary)
             }
         }
     }
 }
 
-struct KeywordRow: View {
-    let keyword: TrackedKeyword
+struct Tag: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.caption.weight(.medium)).foregroundStyle(DS.textSecondary)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(DS.cardRaised, in: Capsule())
+            .overlay(Capsule().strokeBorder(DS.border))
+    }
+}
+
+/// Underlined tab strip that scrolls horizontally on narrow screens.
+struct TabStrip: View {
+    @Binding var selection: AppModel.AppTab
+    @Namespace private var underline
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(AppModel.AppTab.allCases) { tab in
+                    Button {
+                        withAnimation(.snappy(duration: 0.25)) { selection = tab }
+                    } label: {
+                        VStack(spacing: 8) {
+                            Text(tab.title)
+                                .font(.subheadline.weight(selection == tab ? .semibold : .medium))
+                                .foregroundStyle(selection == tab ? DS.text : DS.textSecondary)
+                            ZStack {
+                                Capsule().fill(Color.clear).frame(height: 3)
+                                if selection == tab {
+                                    Capsule().fill(DS.accent).frame(height: 3).matchedGeometryEffect(id: "u", in: underline)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tab-\(tab.rawValue)")
+                    .accessibilityAddTraits(selection == tab ? .isSelected : [])
+                }
+            }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(DS.border).frame(height: 1) }
+    }
+}
+
+// MARK: - Keywords table
+
+struct KeywordsTable: View {
+    @Environment(AppModel.self) private var model
+    let app: TrackedApp
+    @Binding var showAdd: Bool
+    @State private var sort: KeywordSort = .rank
+    @State private var filter: KeywordFilter = .all
+
+    var body: some View {
+        let rows = KeywordSort.apply(sort, to: filter.apply(app.keywords))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Picker("Show", selection: $filter) {
+                    ForEach(KeywordFilter.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 360)
+                Spacer(minLength: 0)
+                SortMenu(sort: $sort)
+            }
+            if app.keywords.isEmpty {
+                ContentUnavailableView {
+                    Label("No keywords", systemImage: "list.number")
+                } description: {
+                    Text("Add the search terms you want this app to rank for.")
+                } actions: {
+                    Button("Add keywords") { showAdd = true }.buttonStyle(.primary(fullWidth: false))
+                }
+                .card()
+            } else {
+                VStack(spacing: 0) {
+                    KeywordTableHeader(showApp: false)
+                    ForEach(rows) { k in
+                        Button { model.open(.keyword(k.persistentModelID)) } label: { KeywordTableRow(keyword: k, showApp: false) }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button { Task { await model.refresh(keyword: k) } } label: { Label("Check now", systemImage: "arrow.clockwise") }
+                                Button { Platform.copy(k.term) } label: { Label("Copy", systemImage: "doc.on.doc") }
+                                Button(role: .destructive) { model.deleteKeyword(k) } label: { Label("Remove", systemImage: "trash") }
+                            }
+                        if k.persistentModelID != rows.last?.persistentModelID { Divider() }
+                    }
+                    if rows.isEmpty {
+                        Text("No keywords match this filter.").font(.subheadline).foregroundStyle(DS.textSecondary).frame(maxWidth: .infinity, minHeight: 60)
+                    }
+                }
+                .card(padding: 0)
+                Button { showAdd = true } label: { Label("Add keywords", systemImage: "plus") }
+                    .buttonStyle(.secondaryTinted)
+                Text("Long-press a keyword to check it now or remove it. Ranks are positions in App Store search results (top 200).")
+                    .font(.caption).foregroundStyle(DS.textTertiary)
+            }
+        }
+    }
+}
+
+enum KeywordFilter: String, CaseIterable, Identifiable {
+    case all, top10, movers, unranked
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: return "All"
+        case .top10: return "Top 10"
+        case .movers: return "Movers"
+        case .unranked: return "Unranked"
+        }
+    }
+    func apply(_ keywords: [TrackedKeyword]) -> [TrackedKeyword] {
+        switch self {
+        case .all: return keywords
+        case .top10: return keywords.filter { ($0.currentPosition ?? 999) <= 10 }
+        case .movers: return keywords.filter { ($0.change ?? 0) != 0 }
+        case .unranked: return keywords.filter { $0.lastChecked != nil && $0.currentPosition == nil }
+        }
+    }
+}
+
+enum KeywordSort: String, CaseIterable, Identifiable {
+    case rank, change, volume, difficulty, opportunity, name
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    static func apply(_ sort: KeywordSort, to keywords: [TrackedKeyword]) -> [TrackedKeyword] {
+        switch sort {
+        case .rank: return keywords.sorted { ($0.currentPosition ?? 999, $0.term) < ($1.currentPosition ?? 999, $1.term) }
+        case .change: return keywords.sorted { ($0.change ?? 0) > ($1.change ?? 0) }
+        case .volume: return keywords.sorted { ($0.volume ?? -1) > ($1.volume ?? -1) }
+        case .difficulty: return keywords.sorted { ($0.difficulty ?? 999) < ($1.difficulty ?? 999) }
+        case .opportunity: return keywords.sorted { ($0.opportunity ?? -1) > ($1.opportunity ?? -1) }
+        case .name: return keywords.sorted { $0.term < $1.term }
+        }
+    }
+}
+
+struct SortMenu: View {
+    @Binding var sort: KeywordSort
+    var body: some View {
+        FilterPill(title: sort.title, systemImage: "arrow.up.arrow.down") {
+            Picker("Sort by", selection: $sort) {
+                ForEach(KeywordSort.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+        }
+        .accessibilityLabel("Sort by \(sort.title)")
+    }
+}
+
+struct KeywordTableHeader: View {
+    var showApp: Bool
     var body: some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(keyword.term).font(.asoBodyMedium).foregroundStyle(.white).lineLimit(2)
-                if keyword.lastError != nil {
-                    Label("Check failed — retry later", systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11)).foregroundStyle(Theme.warning)
-                } else if keyword.lastChecked == nil {
-                    Text("Not checked yet").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                } else if let best = keyword.bestPosition {
-                    Text("Best #\(best)").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+            Text("Keyword").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Rank").frame(width: 64, alignment: .trailing)
+            Text("Change").frame(width: 58, alignment: .trailing)
+            Text("Vol").frame(width: 38, alignment: .trailing)
+            Text("Diff").frame(width: 38, alignment: .trailing)
+            if DS.isMac {
+                Text("Opp").frame(width: 44, alignment: .trailing)
+                Text("Best").frame(width: 50, alignment: .trailing)
+                Text("Apps").frame(width: 60, alignment: .trailing)
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(DS.textTertiary)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
+        .background(DS.cardRaised)
+        .accessibilityHidden(true)
+    }
+}
+
+struct KeywordTableRow: View {
+    let keyword: TrackedKeyword
+    var showApp: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if showApp { AppIcon(url: keyword.app?.iconURL, size: 24) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(keyword.term).font(.body.weight(.medium)).foregroundStyle(DS.text).lineLimit(1)
+                    if let error = keyword.lastError {
+                        Text(error).font(.caption2).foregroundStyle(DS.warning).lineLimit(1)
+                    } else if showApp, let name = keyword.app?.name {
+                        Text(name).font(.caption).foregroundStyle(DS.textTertiary).lineLimit(1)
+                    } else if keyword.lastChecked == nil {
+                        Text("Not checked yet").font(.caption).foregroundStyle(DS.textTertiary)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ScoreDot(value: keyword.volume)
-            ScoreDot(value: keyword.difficulty, inverted: true)
-            HStack(spacing: 6) {
-                ChangeIndicator(change: keyword.change)
-                RankBadge(position: keyword.currentPosition)
+            RankBadge(position: keyword.currentPosition).frame(width: 64, alignment: .trailing)
+            Group {
+                if let c = keyword.change { DeltaBadge(delta: c) } else { Text("—").foregroundStyle(DS.textTertiary) }
             }
-            .frame(width: 96, alignment: .trailing)
+            .frame(width: 58, alignment: .trailing)
+            ScoreCell(value: keyword.volume).frame(width: 38, alignment: .trailing)
+            ScoreCell(value: keyword.difficulty, inverted: true).frame(width: 38, alignment: .trailing)
+            if DS.isMac {
+                ScoreCell(value: keyword.opportunity).frame(width: 44, alignment: .trailing)
+                Text(keyword.bestPosition.map { "#\($0)" } ?? "—").font(.subheadline).monospacedDigit().foregroundStyle(DS.textSecondary).frame(width: 50, alignment: .trailing)
+                Text(keyword.resultCount.map { $0 >= 200 ? "200+" : "\($0)" } ?? "—").font(.subheadline).monospacedDigit().foregroundStyle(DS.textSecondary).frame(width: 60, alignment: .trailing)
+            }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 12)
-        .frame(minHeight: 64)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous).strokeBorder(Theme.hairline))
+        .padding(.horizontal, 14)
+        .frame(minHeight: 54)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Compact numeric score with colour cue.
-struct ScoreDot: View {
-    let value: Int?
-    var inverted = false
-    var body: some View {
-        Text(value.map(String.init) ?? "–")
-            .font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
-            .foregroundStyle(value.map { Theme.scoreColor($0, inverted: inverted) } ?? Theme.textTertiary)
-            .frame(width: 36)
-    }
-}
-
-struct RefreshProgressPanel: View {
-    let progress: AppModel.RefreshProgress
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Eyebrow("Checking rankings")
-                Spacer()
-                Text("\(progress.done)/\(progress.total)").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
-            }
-            ProgressView(value: progress.fraction).tint(.white)
-            Text("“\(progress.current)” — Apple allows about 20 searches a minute, so this takes a moment.")
-                .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-        }
-        .glassPanel(padding: 16)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(keyword.term), \(keyword.currentPosition.map { "rank \($0)" } ?? "not ranked"), volume \(keyword.volume.map(String.init) ?? "unknown"), difficulty \(keyword.difficulty.map(String.init) ?? "unknown")")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -291,84 +336,87 @@ struct AddKeywordsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let app: TrackedApp
     @State private var text = ""
-    @State private var suggestions: [String] = []
-    @State private var loadingSuggestions = false
     @State private var picked: Set<String> = []
+    @State private var autocomplete: [String] = []
+    @State private var result: String?
 
-    private var candidates: [String] { AppModel.parseKeywordInput(text) + picked.sorted() }
+    private var existing: Set<String> { Set(app.keywords.map { TextNormalizer.normalize($0.term) }) }
+
+    private var ideas: [String] {
+        KeywordIdeas.fromMetadata(name: app.name, description: app.appDescription, limit: 20)
+            .filter { !existing.contains(TextNormalizer.normalize($0)) }
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        SheetHeader(eyebrow: app.name, title: "Add keywords") { dismiss() }
-                        VStack(alignment: .leading, spacing: 10) {
-                            Eyebrow("Type or paste")
-                            TextField("", text: $text, prompt: Text("photo editor, collage maker, …").foregroundStyle(Theme.textTertiary), axis: .vertical)
-                                .lineLimit(3...8)
-                                .font(.system(size: 17))
-                                .foregroundStyle(.white)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .padding(16)
-                                .frame(minHeight: 110, alignment: .topLeading)
-                                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.hairline))
-                            Text("Separate with commas or new lines. Up to 5 words each.").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                        }
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Eyebrow("Suggestions")
-                                if loadingSuggestions { ProgressView().tint(.white).scaleEffect(0.8) }
-                            }
-                            if suggestions.isEmpty && !loadingSuggestions {
-                                Text("No suggestions right now.").font(.asoCaption).foregroundStyle(Theme.textSecondary)
-                            }
-                            FlowLayout(spacing: 8) {
-                                ForEach(suggestions, id: \.self) { s in
-                                    Chip(title: s, systemImage: picked.contains(s) ? "checkmark" : "plus", isSelected: picked.contains(s)) {
-                                        if picked.contains(s) { picked.remove(s) } else { picked.insert(s) }
-                                    }
-                                }
-                            }
-                        }
-                        .glassPanel()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Keywords").font(.subheadline.weight(.semibold)).foregroundStyle(DS.text)
+                        TextField("photo editor, collage maker…", text: $text, axis: .vertical)
+                            .lineLimit(3...6)
+                            .textFieldStyle(.plain)
+                            .plainTextEntry()
+                            .padding(12)
+                            .frame(minHeight: 88, alignment: .topLeading)
+                            .background(DS.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DS.border))
+                            .accessibilityIdentifier("keywordInput")
+                        Text("Separate with commas or new lines. Up to \(Config.maxKeywordsPerApp) per app; \(app.keywords.count) tracked.")
+                            .font(.caption).foregroundStyle(DS.textTertiary)
                     }
-                    .padding(Theme.pagePadding)
+                    suggestionGroup("From your listing", ideas)
+                    suggestionGroup("Popular App Store searches", autocomplete.filter { !existing.contains($0) })
+                    if let result { Label(result, systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(DS.positive) }
                 }
-                .scrollDismissesKeyboard(.interactively)
-                BottomBar {
-                    Button(candidates.isEmpty ? "Add keywords" : "Add \(Set(candidates).count) keyword\(Set(candidates).count == 1 ? "" : "s")") {
-                        model.addKeywords(candidates, to: app)
-                        dismiss()
-                        Task { await model.refresh(app) }
-                    }
-                    .buttonStyle(.pill)
-                    .disabled(candidates.isEmpty)
+                .padding(DS.gutter)
+            }
+            .canvasBackground()
+            .navigationTitle("Add keywords")
+            .inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add \(candidates.count)") { add() }.disabled(candidates.isEmpty).bold()
                 }
             }
-            .asoBackground(aurora: false)
-            .toolbar(.hidden, for: .navigationBar)
+            .task {
+                let seed = app.name.components(separatedBy: CharacterSet(charactersIn: ":-–—|(")).first ?? app.name
+                let words = TextNormalizer.contentTokens(seed).prefix(2)
+                var found: [String] = []
+                for w in words {
+                    found += (try? await model.client.hints(w, country: app.country)) ?? []
+                }
+                autocomplete = Array(NSOrderedSet(array: found).compactMap { $0 as? String }.prefix(16))
+            }
         }
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
-        .task { await loadSuggestions() }
+        .sheetFrame()
     }
 
-    private func loadSuggestions() async {
-        loadingSuggestions = true
-        defer { loadingSuggestions = false }
-        let existing = Set(app.keywords.map(\.term))
-        var out = KeywordIdeas.fromMetadata(name: app.name, description: app.appDescription, limit: 16)
-        // Autocomplete for the leading words of the app name and its genre.
-        let seeds = Array(TextNormalizer.contentTokens(app.name).prefix(2)) + [app.genre?.lowercased()].compactMap { $0 }
-        for seed in seeds {
-            if let hints = try? await model.client.hints(seed, country: app.country) { out.append(contentsOf: hints.prefix(6)) }
+    private var candidates: [String] {
+        Array(NSOrderedSet(array: AppModel.parseKeywordInput(text) + picked.sorted()).compactMap { $0 as? String })
+            .filter { !existing.contains($0) }
+    }
+
+    @ViewBuilder private func suggestionGroup(_ title: String, _ items: [String]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(DS.text)
+                FlowLayout(spacing: 8) {
+                    ForEach(items, id: \.self) { term in
+                        Chip(title: term, systemImage: picked.contains(term) ? "checkmark" : "plus", isSelected: picked.contains(term)) {
+                            if picked.contains(term) { picked.remove(term) } else { picked.insert(term) }
+                        }
+                    }
+                }
+            }
         }
-        var seen = Set<String>()
-        suggestions = out.map { TextNormalizer.normalize($0) }
-            .filter { !$0.isEmpty && !existing.contains($0) && seen.insert($0).inserted }
-            .prefix(30).map { $0 }
+    }
+
+    private func add() {
+        let added = model.addKeywords(candidates, to: app)
+        result = "Added \(added) keyword\(added == 1 ? "" : "s")"
+        dismiss()
+        if added > 0 { Task { await model.refresh(app) } }
     }
 }

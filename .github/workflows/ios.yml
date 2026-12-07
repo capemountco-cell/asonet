@@ -1,53 +1,44 @@
-name: iOS build
+name: Apple builds
 
 on:
   push:
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
-  pull_request:
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios.yml"
   workflow_dispatch:
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: apple-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    working-directory: ios
+
 jobs:
-  build:
-    name: Test and package unsigned IPA
+  ios:
+    name: iOS · tests and unsigned IPA
     runs-on: macos-15
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: ios
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
-
       - name: Select Xcode
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
           xcodebuild -version
-
       - name: Install XcodeGen
         run: brew install xcodegen
-
       - name: ASOKit unit tests (Swift package)
         working-directory: ios/ASOKit
         run: swift test
-
       - name: Generate Xcode project
         run: xcodegen generate
-
-      - name: App unit tests (iOS Simulator)
+      - name: App unit and UI tests (iOS Simulator)
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
           d=json.load(sys.stdin)['devices']
-          ios=[(k,v) for k,v in d.items() if 'iOS' in k]
-          ios.sort(key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-')])
+          ios=sorted([(k,v) for k,v in d.items() if 'iOS' in k], key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-')])
           for k,v in reversed(ios):
               for dev in v:
                   if dev['name'].startswith('iPhone'):
@@ -59,10 +50,9 @@ jobs:
             -project ASO.xcodeproj -scheme ASO \
             -destination "platform=iOS Simulator,id=$UDID" \
             -derivedDataPath build/test \
-            -only-testing:ASOTests \
-            CODE_SIGNING_ALLOWED=NO | tee build-test.log | grep -E "Test Case|error:|warning: .*error|\*\* TEST" || true
+            -only-testing:ASOTests -only-testing:ASOUITests \
+            CODE_SIGNING_ALLOWED=NO | tee build-test.log | grep -E "Test Case|error:|\*\* TEST" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" build-test.log
-
       - name: Build Release for device (unsigned)
         run: |
           set -o pipefail
@@ -71,7 +61,6 @@ jobs:
             -sdk iphoneos -destination "generic/platform=iOS" \
             -derivedDataPath build/release \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 30
-
       - name: Package IPA
         run: |
           APP=build/release/Build/Products/Release-iphoneos/ASO.app
@@ -80,87 +69,64 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry dist/ASO.ipa Payload
           ls -lh dist/ASO.ipa
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
-
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: ASO-ipa
           path: ios/dist/ASO.ipa
           if-no-files-found: error
-
-      - name: Upload test log
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: test-log
+          name: ios-test-log
           path: ios/build-test.log
           if-no-files-found: ignore
 
-  screenshots:
-    name: UI tour screenshots (iOS Simulator)
+  mac:
+    name: macOS · ad-hoc signed app, DMG and screenshots
     runs-on: macos-15
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: ios
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
-
       - name: Select Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
-
       - name: Install XcodeGen
         run: brew install xcodegen
-
       - name: Generate Xcode project
         run: xcodegen generate
-
-      - name: Run UI tour and capture screenshots
-        env:
-          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/ios/screenshots
-        run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          ios=sorted([(k,v) for k,v in d.items() if 'iOS' in k], key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-')])
-          for k,v in reversed(ios):
-              phones=[x for x in v if x['name'].startswith('iPhone')]
-              if phones:
-                  pro=[x for x in phones if x['name']=='iPhone 16 Pro']
-                  print((pro or phones)[0]['udid']); sys.exit()
-          ")
-          echo "Simulator: $UDID"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-          mkdir -p screenshots
-          set -o pipefail
-          xcodebuild test \
-            -project ASO.xcodeproj -scheme ASO \
-            -destination "platform=iOS Simulator,id=$UDID" \
-            -derivedDataPath build/ui \
-            -resultBundlePath build/UITour.xcresult \
-            -only-testing:ASOUITests \
-            CODE_SIGNING_ALLOWED=NO | tee build-ui.log | grep -E "Test Case|error:|\*\* TEST" || true
-          # Fallback: pull attachments out of the result bundle if no PNGs were written directly.
-          if [ -z "$(ls -A screenshots 2>/dev/null)" ]; then
-            xcrun xcresulttool export attachments --path build/UITour.xcresult --output-path screenshots || true
-          fi
-          ls -la screenshots
-          grep -q "\*\* TEST SUCCEEDED \*\*" build-ui.log
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Build, sign and package DMG
+        run: scripts/mac-build.sh
+      - uses: actions/upload-artifact@v4
         with:
-          name: ASO-screenshots
-          path: ios/screenshots
+          name: ASO-dmg
+          path: ios/dist/ASO.dmg
+          if-no-files-found: error
+      - name: Screenshot tour (real App Store data)
+        continue-on-error: true
+        run: scripts/mac-screenshots.sh screenshots/mac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ASO-mac-screenshots
+          path: ios/screenshots/mac
           if-no-files-found: warn
 
-      - name: Upload UI test log
+  ios-screenshots:
+    name: iOS · screenshot tour
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Screenshot tour (real App Store data)
+        run: scripts/ios-screenshots.sh screenshots/ios
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: ui-test-log
-          path: ios/build-ui.log
-          if-no-files-found: ignore
+          name: ASO-ios-screenshots
+          path: ios/screenshots/ios
+          if-no-files-found: warn

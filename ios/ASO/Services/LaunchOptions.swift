@@ -1,0 +1,112 @@
+import Foundation
+import ASOKit
+
+/// Command-line launch options. They let CI (and power users) open a specific
+/// screen and start tracking real apps without tapping through onboarding:
+///
+///     ASO -seedApps 570060128 -seedKeywords "learn spanish,language learning" -screen app
+///
+/// Everything still goes through the real App Store client and store.
+struct LaunchOptions: Equatable {
+    var screen: String?
+    var seedApps: [Int] = []
+    var seedKeywords: [String] = []
+    var seedCompetitors = 0
+    var research: String?
+    var chartKind: String?
+    var chartCategory: Int?
+    var country: String?
+
+    var isEmpty: Bool { self == LaunchOptions() }
+
+    static let current = parse(ProcessInfo.processInfo.arguments)
+
+    static func parse(_ args: [String]) -> LaunchOptions {
+        var o = LaunchOptions()
+        func value(_ key: String) -> String? {
+            guard let i = args.firstIndex(of: "-\(key)"), i + 1 < args.count else { return nil }
+            let v = args[i + 1]
+            return v.hasPrefix("-") ? nil : v
+        }
+        o.screen = value("screen")
+        o.seedApps = value("seedApps")?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? []
+        o.seedKeywords = value("seedKeywords").map { raw in
+            raw.components(separatedBy: CharacterSet(charactersIn: ",\n;"))
+                .map { TextNormalizer.normalize($0) }
+                .filter { !$0.isEmpty }
+        } ?? []
+        o.seedCompetitors = value("seedCompetitors").flatMap(Int.init) ?? 0
+        o.research = value("research")
+        o.chartKind = value("chartKind")
+        o.chartCategory = value("chartCategory").flatMap(Int.init)
+        o.country = value("country")
+        return o
+    }
+
+    /// Written once seeding has finished, so scripts know the data is ready.
+    static var seedMarkerURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("aso-seed-done")
+    }
+}
+
+extension AppModel {
+    func apply(launch o: LaunchOptions) async {
+        guard !o.isEmpty else { return }
+        if let c = o.country { defaultCountry = Storefront.forCode(c).code }
+        if let kind = o.chartKind, let k = ChartKind.allCases.first(where: { $0.title.lowercased() == kind.lowercased() || $0.rawValue == kind }) {
+            chartKind = k
+        }
+        if let cat = o.chartCategory { chartCategory = AppCategory.all.first { $0.id == cat } }
+
+        if !o.seedApps.isEmpty {
+            hasOnboarded = true
+            let country = defaultCountry
+            for id in o.seedApps where app(appId: id, country: country) == nil {
+                if let found = try? await client.lookup(id: id, country: country) {
+                    addApp(found, country: country)
+                }
+            }
+            if let first = apps().first {
+                if !o.seedKeywords.isEmpty { addKeywords(o.seedKeywords, to: first) }
+                if o.seedCompetitors > 0, first.competitors.isEmpty,
+                   let term = (o.seedKeywords.first ?? first.sortedKeywords.first?.term),
+                   let results = try? await client.search(term, country: country, limit: 15) {
+                    for rival in results.filter({ $0.id != first.appId }).prefix(o.seedCompetitors) {
+                        addCompetitor(rival, to: first)
+                    }
+                }
+            }
+            for app in apps() where app.lastRefreshed == nil {
+                await refresh(app, force: true)
+            }
+            let marker = LaunchOptions.seedMarkerURL
+            try? FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data("done".utf8).write(to: marker)
+        }
+        route(to: o)
+    }
+
+    private func route(to o: LaunchOptions) {
+        guard let screen = o.screen else { return }
+        let first = apps().first
+        switch screen {
+        case "overview": section = .overview
+        case "apps": section = .apps
+        case "keywords": section = .keywords
+        case "research": section = .research
+        case "charts": section = .charts
+        case "settings": showSettings = true
+        case "add-app": showAddApp = true
+        case "research-result": open(.research(o.research ?? "habit tracker"), in: .research)
+        case "keyword":
+            let best = allKeywords().filter { $0.currentPosition != nil }.min { ($0.currentPosition ?? 999) < ($1.currentPosition ?? 999) }
+            if let k = best ?? allKeywords().first { open(.keyword(k.persistentModelID), in: .keywords) }
+        default:
+            if screen.hasPrefix("app"), let first {
+                let tabName = screen.split(separator: "-").dropFirst().first.map(String.init) ?? "keywords"
+                openApp(first, tab: AppTab(rawValue: tabName) ?? .keywords)
+            }
+        }
+    }
+}

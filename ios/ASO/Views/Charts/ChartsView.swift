@@ -2,61 +2,79 @@ import SwiftUI
 import SwiftData
 import ASOKit
 
+/// Apple's top charts, overall or for one category, in any storefront.
 struct ChartsView: View {
     @Environment(AppModel.self) private var model
-    @State private var kind: ChartKind = .topFree
-    @State private var country = ""
+    @Query(sort: \TrackedApp.addedAt) private var apps: [TrackedApp]
     @State private var entries: [ChartEntry] = []
     @State private var loading = false
     @State private var error: String?
-    /// nil = all categories (the overall chart).
-    @State private var category: AppCategory?
     @State private var preview: ChartEntry?
 
-    private var activeCountry: String { country.isEmpty ? model.defaultCountry : country }
-    private var categoryOptions: [AppCategory?] { [nil] + AppCategory.all.map { Optional($0) } }
+    private var loadKey: String { "\(model.chartKind.rawValue)-\(model.activeMarketCountry)-\(model.chartCategory?.id ?? 0)" }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    PageHeader(eyebrow: "Market", title: "Top charts", subtitle: "See who's winning right now, and spot competitors to watch.")
-                    ChipRow(items: ChartKind.allCases, title: { $0.title }, selection: kind) { kind = $0 }
-                    CountryMenu(country: $country)
-                    ChipRow(items: categoryOptions, title: { $0?.name ?? "All categories" }, selection: category) { category = $0 }
-                    if loading {
-                        ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 200)
-                    } else if let error, entries.isEmpty {
-                        ErrorBanner(message: error) { Task { await load() } }
-                    } else {
-                        Eyebrow("Top \(kind.title) · \(category?.name ?? "All categories") · \(Storefront.forCode(activeCountry).name)")
-                        LazyVStack(spacing: 0) {
-                            ForEach(entries) { entry in
-                                Button { preview = entry } label: { ChartRow(entry: entry) }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("chartRow")
-                                Divider().overlay(Theme.hairline)
-                            }
-                        }
-                        .glassPanel(padding: 12)
-                    }
+        @Bindable var model = model
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Picker("Chart", selection: $model.chartKind) {
+                    ForEach(ChartKind.allCases) { Text($0.title).tag($0) }
                 }
-                .padding(.horizontal, Theme.pagePadding)
-                .padding(.bottom, 32)
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 420)
+                .accessibilityIdentifier("chartKind")
+
+                HStack(spacing: 8) {
+                    CountryPicker(country: Binding(get: { model.activeMarketCountry }, set: { model.marketCountry = $0 }))
+                    FilterPill(title: model.chartCategory?.name ?? "All categories", systemImage: "square.grid.2x2") {
+                        Picker("Category", selection: $model.chartCategory) {
+                            Text("All categories").tag(AppCategory?.none)
+                            ForEach(AppCategory.all) { c in Text(c.name).tag(AppCategory?.some(c)) }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    .accessibilityIdentifier("chartCategory")
+                    Spacer(minLength: 0)
+                }
+
+                Text("Top \(model.chartKind.title) · \(model.chartCategory?.name ?? "All categories") · \(Storefront.forCode(model.activeMarketCountry).name)")
+                    .font(.footnote.weight(.medium)).foregroundStyle(DS.textSecondary)
+
+                if loading && entries.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 240)
+                } else if let error, entries.isEmpty {
+                    ErrorNote(message: error) { Task { await load() } }
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(entries) { entry in
+                            Button { preview = entry } label: {
+                                ChartRow(entry: entry, tracked: apps.contains { $0.appId == entry.id })
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("chartRow")
+                            if entry.id != entries.last?.id { Divider().padding(.leading, 96) }
+                        }
+                    }
+                    .card(padding: 0)
+                    .overlay(alignment: .top) { if loading { ProgressView().padding(8) } }
+                }
             }
-            .refreshable { await load() }
-            .asoBackground()
-            .toolbar(.hidden, for: .navigationBar)
-            .task(id: "\(kind.rawValue)-\(activeCountry)-\(category?.id ?? 0)") { await load() }
-            .sheet(item: $preview) { entry in StoreAppSheet(appId: entry.id, country: activeCountry) }
+            .padding(DS.gutter)
+            .frame(maxWidth: 1000)
+            .frame(maxWidth: .infinity)
         }
+        .canvasBackground()
+        .navigationTitle(DS.isMac ? "Top Charts" : "Charts")
+        .refreshable { await load() }
+        .task(id: loadKey) { await load() }
+        .sheet(item: $preview) { entry in StoreAppSheet(appId: entry.id, country: model.activeMarketCountry, rank: entry.rank) }
     }
 
     private func load() async {
         loading = true
         defer { loading = false }
         do {
-            entries = try await model.client.topChart(kind, country: activeCountry, limit: 100, categoryId: category?.id)
+            entries = try await model.client.topChart(model.chartKind, country: model.activeMarketCountry, limit: 100, categoryId: model.chartCategory?.id)
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -66,26 +84,30 @@ struct ChartsView: View {
 
 struct ChartRow: View {
     let entry: ChartEntry
+    var tracked = false
     var body: some View {
         HStack(spacing: 12) {
-            Text("\(entry.rank)").font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
-                .foregroundStyle(entry.rank <= 3 ? .white : Theme.textTertiary).frame(width: 30)
-            AppIconView(url: entry.iconURL, size: 52)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(entry.name).font(.asoBodyMedium).foregroundStyle(.white).lineLimit(1)
-                Text([entry.developer, entry.genre].compactMap { $0 }.joined(separator: " · ")).font(.asoCaption).foregroundStyle(Theme.textSecondary).lineLimit(1)
+            Text("\(entry.rank)")
+                .font(.subheadline.weight(.bold)).monospacedDigit()
+                .foregroundStyle(entry.rank <= 3 ? DS.accent : DS.textSecondary)
+                .frame(width: 32)
+            AppIcon(url: entry.iconURL, size: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name).font(.body.weight(.semibold)).foregroundStyle(DS.text).lineLimit(1)
+                Text([entry.developer, entry.genre].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(DS.textSecondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+            if tracked { Tag(text: "Tracked") }
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(DS.textTertiary)
         }
-        .frame(minHeight: 68)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 66)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Number \(entry.rank), \(entry.name) by \(entry.developer)")
     }
 }
 
-/// Details for any App Store app with "track" and "add as competitor" actions.
+/// Store listing preview with "Track" and "Add as competitor" actions.
 struct StoreAppSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -93,31 +115,30 @@ struct StoreAppSheet: View {
     @Query(sort: \TrackedApp.addedAt) private var apps: [TrackedApp]
     let appId: Int
     let country: String
+    var rank: Int?
+
     @State private var app: StoreApp?
     @State private var error: String?
-    @State private var message: String?
+    @State private var note: String?
+    @State private var showRivalPicker = false
 
     var body: some View {
-        VStack(spacing: 0) {
+        NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Eyebrow("App details")
-                        Spacer()
-                        CircleIconButton(systemName: "xmark", label: "Close") { dismiss() }
-                    }
-                    .padding(.top, 8)
+                VStack(alignment: .leading, spacing: 16) {
                     if let app {
-                        HStack(alignment: .top, spacing: 16) {
-                            AppIconView(url: app.iconURL, size: 84)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(app.name).font(.asoTitle2).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
-                                Text(app.developer).font(.asoCaption).foregroundStyle(Theme.textSecondary)
+                        HStack(alignment: .top, spacing: 14) {
+                            AppIcon(url: app.iconURL, size: 76)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(app.name).font(.title3.weight(.bold)).foregroundStyle(DS.text)
+                                Text(app.developer).font(.subheadline).foregroundStyle(DS.textSecondary)
                                 if let r = app.rating, let c = app.ratingCount {
-                                    HStack(spacing: 6) {
-                                        StarRating(rating: r, size: 11)
-                                        Text("\(String(format: "%.1f", r)) · \(c.formatted(.number.notation(.compactName))) ratings").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                                    }
+                                    HStack(spacing: 5) { StarRating(rating: r); Text("\(String(format: "%.1f", r)) · \(c.compact) ratings").font(.caption).foregroundStyle(DS.textTertiary) }
+                                }
+                                HStack(spacing: 6) {
+                                    if let rank { Tag(text: "#\(rank) in chart") }
+                                    if let g = app.genre { Tag(text: g) }
+                                    if let p = app.formattedPrice { Tag(text: p) }
                                 }
                             }
                         }
@@ -125,68 +146,75 @@ struct StoreAppSheet: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
                                     ForEach(app.screenshotURLs, id: \.self) { url in
-                                        AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Theme.surfaceRaised }
-                                            .frame(height: 260)
-                                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                        AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { DS.cardRaised }
+                                            .frame(height: 280)
+                                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DS.border))
                                     }
                                 }
                             }
                         }
-                        if let d = app.description {
-                            Text(d).font(.asoBody).foregroundStyle(Theme.textSecondary).lineLimit(10).glassPanel()
+                        if let d = app.description, !d.isEmpty {
+                            Text(d).font(.subheadline).foregroundStyle(DS.textSecondary).lineLimit(10).card()
                         }
-                        if let url = app.storeURL {
-                            Button { openURL(url) } label: { Label("Open in App Store", systemImage: "arrow.up.right.square") }
-                                .buttonStyle(.pill(.ghost, size: .medium))
-                        }
+                        if let note { Label(note, systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(DS.positive) }
                     } else if let error {
-                        ErrorBanner(message: error) { Task { await load() } }
+                        ErrorNote(message: error) { Task { await load() } }
                     } else {
-                        ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 200)
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 240)
                     }
                 }
-                .padding(Theme.pagePadding)
+                .padding(DS.gutter)
             }
-            if let app {
-                BottomBar {
-                    if let message { Text(message).font(.asoCaption).foregroundStyle(Theme.positive) }
+            .canvasBackground()
+            .safeAreaInset(edge: .bottom) {
+                if let app {
                     HStack(spacing: 10) {
-                        Button("Track as my app") {
-                            let tracked = model.addApp(app, country: country)
-                            message = "Tracking \(app.name)"
-                            Task { await model.refresh(tracked) }
+                        let isTracked = apps.contains { $0.appId == app.id && $0.country == country }
+                        Button(isTracked ? "Tracked" : "Track as my app") {
+                            let t = model.addApp(app, country: country)
+                            note = "Now tracking \(app.name)"
+                            Task { await model.refresh(t, force: true) }
                         }
-                        .buttonStyle(.pill(.primary, size: .medium))
-                        .disabled(model.app(appId: app.id, country: country) != nil)
-                        if !apps.isEmpty {
-                            Menu {
-                                ForEach(apps.filter { $0.appId != app.id }) { mine in
-                                    Button("Competitor of \(mine.name)") {
-                                        model.addCompetitor(app, to: mine)
-                                        message = "Added as a competitor of \(mine.name)"
-                                    }
-                                }
-                            } label: {
-                                Text("Add as rival")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, minHeight: 50)
-                                    .background(Theme.surfaceRaised, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(Theme.hairline))
-                            }
+                        .buttonStyle(.primary)
+                        .disabled(isTracked)
+                        Button("Add as competitor") {
+                            if apps.count == 1 { addRival(to: apps[0], app) } else { showRivalPicker = true }
                         }
+                        .buttonStyle(.secondaryTinted)
+                        .disabled(apps.isEmpty)
                     }
+                    .padding(.horizontal, DS.gutter).padding(.vertical, 10)
+                    .background(.bar)
+                }
+            }
+            .navigationTitle(rank.map { "Chart #\($0)" } ?? "App")
+            .inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    if let url = app?.storeURL {
+                        Button { openURL(url) } label: { Label("App Store", systemImage: "arrow.up.right.square") }
+                    }
+                }
+            }
+            .confirmationDialog("Competitor of…", isPresented: $showRivalPicker, titleVisibility: .visible) {
+                ForEach(apps) { mine in
+                    if let app { Button(mine.name) { addRival(to: mine, app) } }
                 }
             }
         }
-        .asoBackground(aurora: false)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
         .task { await load() }
+        .sheetFrame(width: 620, height: 720)
+    }
+
+    private func addRival(to mine: TrackedApp, _ rival: StoreApp) {
+        model.addCompetitor(rival, to: mine)
+        note = "Added as a competitor of \(mine.name)"
     }
 
     private func load() async {
-        error = nil
-        do { app = try await model.client.lookup(id: appId, country: country) } catch { self.error = error.localizedDescription }
+        do { app = try await model.client.lookup(id: appId, country: country); error = nil }
+        catch { self.error = error.localizedDescription }
     }
 }

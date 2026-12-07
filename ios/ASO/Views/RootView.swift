@@ -1,4 +1,6 @@
 import SwiftUI
+import SwiftData
+import ASOKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -6,35 +8,178 @@ struct RootView: View {
     var body: some View {
         Group {
             if model.hasOnboarded {
-                MainTabView()
-                    .transition(.opacity)
+                #if os(macOS)
+                MacShell()
+                #else
+                PhoneShell()
+                #endif
             } else {
                 OnboardingView()
-                    .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: model.hasOnboarded)
+        .animation(.easeInOut(duration: 0.3), value: model.hasOnboarded)
+        .task { await model.apply(launch: LaunchOptions.current) }
     }
 }
 
-struct MainTabView: View {
+/// The navigation stack for one section, with every pushable destination.
+struct SectionStack: View {
+    @Environment(AppModel.self) private var model
+    let section: AppModel.Section
+
+    var body: some View {
+        NavigationStack(path: Binding(get: { model.path(for: section) }, set: { model.paths[section] = $0 })) {
+            SectionRoot(section: section)
+                .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
+        }
+    }
+}
+
+struct SectionRoot: View {
+    let section: AppModel.Section
+    var body: some View {
+        switch section {
+        case .overview: OverviewView()
+        case .apps: AppsListView()
+        case .keywords: KeywordsView()
+        case .research: ResearchView()
+        case .charts: ChartsView()
+        }
+    }
+}
+
+struct RouteView: View {
+    @Environment(AppModel.self) private var model
+    let route: AppModel.Route
+    var body: some View {
+        switch route {
+        case let .app(id):
+            if let app = model.trackedApp(id) { AppDetailView(app: app) } else { MissingItemView() }
+        case let .keyword(id):
+            if let keyword = model.trackedKeyword(id) { KeywordDetailView(keyword: keyword) } else { MissingItemView() }
+        case let .research(term):
+            KeywordAnalysisView(term: term)
+        }
+    }
+}
+
+struct MissingItemView: View {
+    var body: some View {
+        ContentUnavailableView("No longer tracked", systemImage: "trash", description: Text("This item was removed."))
+    }
+}
+
+/// Shared sheets and alerts for the main shell.
+struct ShellModifiers: ViewModifier {
+    @Environment(AppModel.self) private var model
+    func body(content: Content) -> some View {
+        @Bindable var model = model
+        content
+            .sheet(isPresented: $model.showAddApp) { AddAppSheet() }
+            .sheet(isPresented: $model.showSettings) { SettingsView() }
+    }
+}
+
+#if os(iOS)
+struct PhoneShell: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
-        TabView(selection: $model.selectedTab) {
-            DashboardView()
-                .tabItem { Label("Apps", systemImage: "square.stack.3d.up.fill") }
-                .tag(AppModel.Tab.apps)
-            ResearchView()
-                .tabItem { Label("Research", systemImage: "magnifyingglass") }
-                .tag(AppModel.Tab.research)
-            OptimizeView()
-                .tabItem { Label("Optimize", systemImage: "wand.and.stars") }
-                .tag(AppModel.Tab.optimize)
-            ChartsView()
-                .tabItem { Label("Charts", systemImage: "chart.bar.fill") }
-                .tag(AppModel.Tab.charts)
+        TabView(selection: $model.section) {
+            ForEach(AppModel.Section.allCases) { section in
+                SectionStack(section: section)
+                    .tabItem { Label(section == .charts ? "Charts" : section.title, systemImage: section.systemImage) }
+                    .tag(section)
+            }
         }
+        .modifier(ShellModifiers())
     }
 }
+#endif
+
+#if os(macOS)
+struct MacShell: View {
+    @Environment(AppModel.self) private var model
+    @Query(sort: \TrackedApp.addedAt) private var apps: [TrackedApp]
+
+    enum SidebarItem: Hashable {
+        case section(AppModel.Section)
+        case app(PersistentIdentifier)
+    }
+
+    private var selection: Binding<SidebarItem?> {
+        Binding(
+            get: { model.sidebarApp.map(SidebarItem.app) ?? .section(model.section) },
+            set: { item in
+                switch item {
+                case let .app(id)?:
+                    if model.sidebarApp != id { model.paths[.apps] = [] }
+                    model.section = .apps; model.sidebarApp = id
+                case let .section(s)?: model.section = s; model.sidebarApp = nil
+                case nil: break
+                }
+            })
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: selection) {
+                Section {
+                    ForEach(AppModel.Section.allCases) { section in
+                        Label(section.title, systemImage: section.systemImage).tag(SidebarItem.section(section))
+                    }
+                }
+                Section("My Apps") {
+                    ForEach(apps) { app in
+                        HStack(spacing: 8) {
+                            AppIcon(url: app.iconURL, size: 20)
+                            Text(app.name).lineLimit(1)
+                            Spacer()
+                            if model.isRefreshing(app) { ProgressView().controlSize(.mini) }
+                        }
+                        .tag(SidebarItem.app(app.persistentModelID))
+                        .contextMenu {
+                            Button("Refresh Ranks") { Task { await model.refresh(app) } }
+                            Button("Stop Tracking", role: .destructive) { model.deleteApp(app) }
+                        }
+                    }
+                    Button { model.showAddApp = true } label: { Label("Track App…", systemImage: "plus") }
+                        .buttonStyle(.plain).foregroundStyle(DS.accent)
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 10) {
+                    BrandMark(size: 26)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("ASO").font(.headline)
+                        Text(Storefront.forCode(model.defaultCountry).flag + " " + Storefront.forCode(model.defaultCountry).name)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button { model.showSettings = true } label: { Image(systemName: "gearshape") }
+                        .buttonStyle(.borderless)
+                        .help("Settings")
+                }
+                .padding(12)
+            }
+        } detail: {
+            Group {
+                if let id = model.sidebarApp, let app = apps.first(where: { $0.persistentModelID == id }) {
+                    NavigationStack(path: Binding(get: { model.path(for: .apps) }, set: { model.paths[.apps] = $0 })) {
+                        AppDetailView(app: app)
+                            .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
+                    }
+                    .id(id)
+                } else {
+                    SectionStack(section: model.section).id(model.section)
+                }
+            }
+            .canvasBackground()
+        }
+        .modifier(ShellModifiers())
+    }
+}
+#endif

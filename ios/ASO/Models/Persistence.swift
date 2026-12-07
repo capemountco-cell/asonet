@@ -2,6 +2,13 @@ import Foundation
 import SwiftData
 import ASOKit
 
+/// One value on a date, for charts.
+struct ChartPoint: Identifiable, Hashable {
+    var date: Date
+    var value: Double
+    var id: Date { date }
+}
+
 /// A competitor reference kept on a tracked app.
 struct CompetitorRef: Codable, Hashable, Identifiable {
     var id: Int
@@ -93,6 +100,20 @@ final class TrackedApp {
         Scoring.visibility(keywords.map { (volume: $0.volume, position: $0.currentPosition) })
     }
 
+    var visibilityPoints: [ChartPoint] { visibilityHistory().map { ChartPoint(date: $0.date, value: $0.value) } }
+
+    /// Visibility change between the last two days with data.
+    var visibilityDelta: Int? {
+        let h = visibilityHistory()
+        guard h.count >= 2 else { return nil }
+        return Int((h[h.count - 1].value - h[h.count - 2].value).rounded())
+    }
+
+    var averagePosition: Double? {
+        let ranked = keywords.compactMap(\.currentPosition)
+        return ranked.isEmpty ? nil : Double(ranked.reduce(0, +)) / Double(ranked.count)
+    }
+
     var topTenCount: Int { keywords.filter { ($0.currentPosition ?? 999) <= 10 }.count }
     var rankedCount: Int { keywords.filter { $0.currentPosition != nil }.count }
 
@@ -160,6 +181,18 @@ final class TrackedKeyword {
     }
 
     var bestPosition: Int? { snapshots.compactMap(\.position).min() }
+
+    /// The latest check from an earlier day than the newest one.
+    var previousSnapshot: RankSnapshot? {
+        let sorted = sortedSnapshots
+        guard let last = sorted.last else { return nil }
+        return sorted.last { !Calendar.current.isDate($0.date, inSameDayAs: last.date) }
+    }
+
+    /// Rank history as chart points (nil positions dropped).
+    var rankPoints: [ChartPoint] {
+        sortedSnapshots.compactMap { s in s.position.map { ChartPoint(date: s.date, value: Double($0)) } }
+    }
 
     var competitorPositions: [Int: Int] {
         get {

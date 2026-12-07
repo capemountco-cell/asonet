@@ -99,4 +99,54 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.apps().isEmpty)
         XCTAssertEqual(try model.context.fetchCount(FetchDescriptor<TrackedKeyword>()), 0)
     }
+
+    func testLaunchOptionsParsing() {
+        let o = LaunchOptions.parse(["ASO", "-seedApps", "1, 2,x", "-seedKeywords", "learn spanish, language", "-screen", "app-metadata", "-seedCompetitors", "2", "-chartCategory", "6018", "-research"])
+        XCTAssertEqual(o.seedApps, [1, 2])
+        XCTAssertEqual(o.seedKeywords, ["learn spanish", "language"])
+        XCTAssertEqual(o.screen, "app-metadata")
+        XCTAssertEqual(o.seedCompetitors, 2)
+        XCTAssertEqual(o.chartCategory, 6018)
+        XCTAssertNil(o.research, "flag without a value is ignored")
+        XCTAssertTrue(LaunchOptions.parse(["ASO"]).isEmpty)
+    }
+
+    func testMoversFiltersAndSorting() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(42), country: "us", seedKeywords: false)
+        model.addKeywords(["alpha", "beta", "gamma"], to: app)
+        let yesterday = Date().addingTimeInterval(-86_400)
+        let k = Dictionary(uniqueKeysWithValues: app.keywords.map { ($0.term, $0) })
+        let filler = (100..<130).map { storeApp($0, "Filler \($0)") }
+        // alpha: #10 -> #2 (up 8); beta: #3 -> #20 (down 17); gamma: unranked both days.
+        model.record(results: Array(filler.prefix(9)) + [storeApp(42)], for: k["alpha"]!, in: app, at: yesterday)
+        model.record(results: [storeApp(1), storeApp(42)], for: k["alpha"]!, in: app)
+        model.record(results: Array(filler.prefix(2)) + [storeApp(42)], for: k["beta"]!, in: app, at: yesterday)
+        model.record(results: Array(filler.prefix(19)) + [storeApp(42)], for: k["beta"]!, in: app)
+        model.record(results: filler, for: k["gamma"]!, in: app)
+
+        let movers = model.movers()
+        XCTAssertEqual(movers.up.map(\.keyword.term), ["alpha"])
+        XCTAssertEqual(movers.up.first?.change, 8)
+        XCTAssertEqual(movers.down.map(\.keyword.term), ["beta"])
+        XCTAssertEqual(KeywordFilter.top10.apply(app.keywords).map(\.term), ["alpha"])
+        XCTAssertEqual(KeywordFilter.unranked.apply(app.keywords).map(\.term), ["gamma"])
+        XCTAssertEqual(Set(KeywordFilter.movers.apply(app.keywords).map(\.term)), ["alpha", "beta"])
+        XCTAssertEqual(KeywordSort.apply(.rank, to: app.keywords).map(\.term), ["alpha", "beta", "gamma"])
+        XCTAssertEqual(KeywordSort.apply(.change, to: app.keywords).first?.term, "alpha")
+        XCTAssertEqual(k["beta"]!.previousSnapshot?.position, 3)
+        XCTAssertEqual(app.averagePosition, 11)
+    }
+
+    func testOpenRoutesSwitchSection() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(42), country: "us", seedKeywords: false)
+        model.openApp(app, tab: .metadata)
+        XCTAssertEqual(model.section, .apps)
+        XCTAssertEqual(model.pendingAppTab, .metadata)
+        XCTAssertEqual(model.path(for: .apps), [.app(app.persistentModelID)])
+        model.open(.research("habit tracker"), in: .research)
+        XCTAssertEqual(model.section, .research)
+        XCTAssertEqual(model.path(for: .research), [.research("habit tracker")])
+    }
 }

@@ -2,10 +2,11 @@ build/
 dist/
 Payload/
 *.xcodeproj
-ASO/Info.plist
+Support/
 ASOKit/.build/
 ASOKit/.swiftpm/
 *.ipa
 build-test.log
 screenshots/
 build-ui.log
+dmg-root/

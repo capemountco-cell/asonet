@@ -42,6 +42,11 @@ struct DeviceIdentity: Equatable {
     }
 
     static func load() -> DeviceIdentity? {
+        #if os(macOS)
+        // The Mac build is ad-hoc signed, so its Keychain access group changes with
+        // every build; keep the identity in preferences to avoid access prompts.
+        return UserDefaults.standard.string(forKey: "aso.identity").flatMap(parse(recoveryCode:))
+        #else
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -56,9 +61,13 @@ struct DeviceIdentity: Equatable {
             return UserDefaults.standard.string(forKey: "aso.identity").flatMap(parse(recoveryCode:))
         }
         return parse(recoveryCode: code)
+        #endif
     }
 
     static func save(_ identity: DeviceIdentity) {
+        #if os(macOS)
+        UserDefaults.standard.set(identity.recoveryCode, forKey: "aso.identity")
+        #else
         let data = Data(identity.recoveryCode.utf8)
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -71,5 +80,6 @@ struct DeviceIdentity: Equatable {
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(add as CFDictionary, nil)
         UserDefaults.standard.set(identity.recoveryCode, forKey: "aso.identity")
+        #endif
     }
 }

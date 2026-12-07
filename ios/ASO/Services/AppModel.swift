@@ -14,14 +14,70 @@ final class AppModel {
         var fraction: Double { total == 0 ? 0 : Double(done) / Double(total) }
     }
 
-    enum Tab: Hashable { case apps, research, optimize, charts }
+    /// Top-level destinations: iPhone tabs and Mac sidebar rows.
+    enum Section: String, Hashable, CaseIterable, Identifiable {
+        case overview, apps, keywords, research, charts
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .overview: return "Overview"
+            case .apps: return "Apps"
+            case .keywords: return "Keywords"
+            case .research: return "Research"
+            case .charts: return "Top Charts"
+            }
+        }
+        var systemImage: String {
+            switch self {
+            case .overview: return "square.grid.2x2"
+            case .apps: return "app.badge"
+            case .keywords: return "list.number"
+            case .research: return "magnifyingglass"
+            case .charts: return "chart.bar.xaxis"
+            }
+        }
+    }
+
+    /// Tabs inside an app's detail page.
+    enum AppTab: String, Hashable, CaseIterable, Identifiable {
+        case keywords, metadata, competitors, reviews, listing
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .keywords: return "Keywords"
+            case .metadata: return "Metadata"
+            case .competitors: return "Competitors"
+            case .reviews: return "Reviews"
+            case .listing: return "Listing"
+            }
+        }
+    }
+
+    /// Pushed destinations inside a section's navigation stack.
+    enum Route: Hashable {
+        case app(PersistentIdentifier)
+        case keyword(PersistentIdentifier)
+        case research(String)
+    }
 
     let context: ModelContext
     let client: AppStoreClient
 
-    var selectedTab: Tab = .apps
-    /// App picked for the Optimize tab (by persistent id).
-    var optimizeAppID: PersistentIdentifier?
+    var section: Section = .overview
+    /// Mac sidebar can also select a tracked app directly.
+    var sidebarApp: PersistentIdentifier?
+    var paths: [Section: [Route]] = [:]
+    /// Tab to open next time an app page appears (deep links, "Optimize" shortcuts).
+    var pendingAppTab: AppTab?
+    var showSettings = false
+    var chartKind: ChartKind = .topFree
+    /// Country override for Research and Charts ("" = default country).
+    var marketCountry = ""
+    var activeMarketCountry: String { marketCountry.isEmpty ? defaultCountry : marketCountry }
+    var chartCategory: AppCategory?
+    /// Keywords screen filter: nil = all apps.
+    var keywordsAppFilter: PersistentIdentifier?
+    var showAddApp = false
     var refreshing: [PersistentIdentifier: RefreshProgress] = [:]
     var lastError: String?
     var syncStatus: String?
@@ -68,6 +124,58 @@ final class AppModel {
 
     func app(appId: Int, country: String) -> TrackedApp? {
         apps().first { $0.appId == appId && $0.country == country }
+    }
+
+    // MARK: Navigation
+
+    func path(for section: Section) -> [Route] { paths[section] ?? [] }
+
+    /// Opens a route inside a section, switching to it.
+    func open(_ route: Route, in section: Section? = nil) {
+        let target = section ?? self.section
+        if target != self.section {
+            self.section = target
+            sidebarApp = nil
+        }
+        paths[target, default: []].append(route)
+    }
+
+    func openApp(_ app: TrackedApp, tab: AppTab? = nil) {
+        pendingAppTab = tab
+        if DS.isMac {
+            paths[.apps] = []
+            section = .apps
+            sidebarApp = app.persistentModelID
+        } else {
+            open(.app(app.persistentModelID), in: .apps)
+        }
+    }
+
+    func trackedApp(_ id: PersistentIdentifier) -> TrackedApp? { apps().first { $0.persistentModelID == id } }
+    func trackedKeyword(_ id: PersistentIdentifier) -> TrackedKeyword? { allKeywords().first { $0.persistentModelID == id } }
+
+    // MARK: Portfolio
+
+    struct Mover: Identifiable {
+        let keyword: TrackedKeyword
+        let change: Int
+        var id: PersistentIdentifier { keyword.persistentModelID }
+    }
+
+    func allKeywords() -> [TrackedKeyword] { apps().flatMap(\.keywords) }
+
+    /// Biggest rank changes since the previous day's check, best first.
+    func movers(limit: Int = 5) -> (up: [Mover], down: [Mover]) {
+        let moves = allKeywords().compactMap { k in k.change.flatMap { $0 == 0 ? nil : Mover(keyword: k, change: $0) } }
+        let up = moves.filter { $0.change > 0 }.sorted { $0.change > $1.change }.prefix(limit)
+        let down = moves.filter { $0.change < 0 }.sorted { $0.change < $1.change }.prefix(limit)
+        return (Array(up), Array(down))
+    }
+
+    var isRefreshingAny: Bool { !refreshing.isEmpty }
+
+    func refreshAll() async {
+        for app in apps() { await refresh(app) }
     }
 
     // MARK: Apps
