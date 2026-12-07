@@ -40,11 +40,12 @@ final class AppModel {
 
     /// Tabs inside an app's detail page.
     enum AppTab: String, Hashable, CaseIterable, Identifiable {
-        case keywords, metadata, competitors, reviews, listing
+        case keywords, rankings, metadata, competitors, reviews, listing
         var id: String { rawValue }
         var title: String {
             switch self {
             case .keywords: return "Keywords"
+            case .rankings: return "Chart ranks"
             case .metadata: return "Metadata"
             case .competitors: return "Competitors"
             case .reviews: return "Reviews"
@@ -178,6 +179,57 @@ final class AppModel {
         for app in apps() { await refresh(app) }
     }
 
+    // MARK: Top-chart rank history
+
+    /// Cached histories keyed by app, chart and range.
+    var chartHistories: [String: ChartRankHistory] = [:]
+
+    static func chartKey(_ app: TrackedApp, _ kind: ChartKind, _ range: ChartRange) -> String {
+        "\(app.appId)-\(app.country)-\(kind.rawValue)-\(range.rawValue)"
+    }
+
+    private var chartClient: ChartRankClient {
+        ChartRankClient(endpoint: Config.chartsEndpoint, anonKey: Config.supabasePublishableKey)
+    }
+
+    /// Registers apps with the hourly chart sampler (it also takes a sample right away).
+    func watchCharts(_ apps: [TrackedApp]) async {
+        let watched = apps.compactMap { a in a.genreId.map { ChartRankClient.WatchedApp(appId: a.appId, country: a.country, genreId: $0) } }
+        try? await chartClient.watch(watched)
+    }
+
+    /// On launch: fills in categories for apps tracked before chart ranks existed and
+    /// keeps every app registered with the sampler.
+    func syncCharts() async {
+        let all = apps()
+        for app in all where app.genreId == nil {
+            if let fresh = try? await client.lookup(id: app.appId, country: app.country) { app.update(from: fresh) }
+        }
+        try? context.save()
+        await watchCharts(all)
+    }
+
+    @discardableResult
+    func loadChartHistory(_ app: TrackedApp, kind: ChartKind, range: ChartRange) async throws -> ChartRankHistory {
+        let h = try await chartClient.history(appId: app.appId, country: app.country, chart: kind, range: range, genreId: app.genreId)
+        chartHistories[Self.chartKey(app, kind, range)] = h
+        return h
+    }
+
+    func cachedChartHistory(_ app: TrackedApp, kind: ChartKind, range: ChartRange) -> ChartRankHistory? {
+        chartHistories[Self.chartKey(app, kind, range)]
+    }
+
+    /// Opens Top Charts on the given chart and category.
+    func showChart(_ kind: ChartKind, categoryId: Int?, country: String) {
+        chartKind = kind
+        chartCategory = categoryId.flatMap { id in AppCategory.all.first { $0.id == id } }
+        marketCountry = country == defaultCountry ? "" : country
+        section = .charts
+        sidebarApp = nil
+        paths[.charts] = []
+    }
+
     // MARK: Apps
 
     @discardableResult
@@ -270,6 +322,7 @@ final class AppModel {
         if let fresh = try? await client.lookup(id: app.appId, country: app.country) {
             app.update(from: fresh)
         }
+        Task { await watchCharts([app]) }
 
         var failures = 0
         for (index, keyword) in keywords.enumerated() {

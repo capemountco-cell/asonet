@@ -19,6 +19,7 @@ struct AppDetailView: View {
                 TabStrip(selection: $tab)
                 switch tab {
                 case .keywords: KeywordsTable(app: app, showAdd: $showAddKeywords)
+                case .rankings: ChartRanksSection(app: app)
                 case .metadata: MetadataEditor(app: app)
                 case .competitors: CompetitorsSection(app: app, showAdd: $showAddCompetitor)
                 case .reviews: ReviewsSection(app: app)

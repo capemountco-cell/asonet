@@ -59,6 +59,7 @@ tour() { # prefix
   local p=$1
   shoot "${p}01-overview" overview 6
   shoot "${p}02-app-keywords" app-keywords 6
+  shoot "${p}02b-app-rankings" app-rankings 8
   shoot "${p}03-keyword-detail" keyword 12
   shoot "${p}04-app-metadata" app-metadata 6
   shoot "${p}05-app-competitors" app-competitors 6
@@ -75,6 +76,7 @@ tour ""
 xcrun simctl ui "$UDID" appearance dark || true
 shoot "dark-01-overview" overview 6
 shoot "dark-02-app-keywords" app-keywords 6
+shoot "dark-02b-app-rankings" app-rankings 8
 shoot "dark-03-keyword-detail" keyword 12
 shoot "dark-10-charts" charts 8 -chartKind free
 ls -la "$OUT"

@@ -18,7 +18,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: model.hasOnboarded)
-        .task { await model.apply(launch: LaunchOptions.current) }
+        .task {
+            await model.apply(launch: LaunchOptions.current)
+            await model.syncCharts()
+        }
     }
 }
 

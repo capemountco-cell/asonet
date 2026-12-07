@@ -21,6 +21,7 @@ public enum AppStoreParsing {
         let averageUserRating: Double?
         let userRatingCount: Int?
         let primaryGenreName: String?
+        let primaryGenreId: Int?
         let price: Double?
         let formattedPrice: String?
         let version: String?
@@ -72,7 +73,8 @@ public enum AppStoreParsing {
                 currentVersionReleaseDate: date(item.currentVersionReleaseDate),
                 releaseDate: date(item.releaseDate),
                 contentRating: item.contentAdvisoryRating,
-                fileSizeBytes: item.fileSizeBytes.flatMap { Int64($0) }
+                fileSizeBytes: item.fileSizeBytes.flatMap { Int64($0) },
+                genreId: item.primaryGenreId
             )
         }
     }

@@ -21,6 +21,8 @@ public struct StoreApp: Codable, Hashable, Identifiable, Sendable {
     public var releaseDate: Date?
     public var contentRating: String?
     public var fileSizeBytes: Int64?
+    /// Apple's primary genre id (e.g. 6017 = Education), used for category charts.
+    public var genreId: Int?
 
     public init(
         id: Int, name: String, developer: String, bundleId: String = "", iconURL: URL? = nil,
@@ -28,7 +30,7 @@ public struct StoreApp: Codable, Hashable, Identifiable, Sendable {
         formattedPrice: String? = nil, version: String? = nil, description: String? = nil,
         releaseNotes: String? = nil, screenshotURLs: [URL] = [], storeURL: URL? = nil,
         currentVersionReleaseDate: Date? = nil, releaseDate: Date? = nil, contentRating: String? = nil,
-        fileSizeBytes: Int64? = nil
+        fileSizeBytes: Int64? = nil, genreId: Int? = nil
     ) {
         self.id = id; self.name = name; self.developer = developer; self.bundleId = bundleId
         self.iconURL = iconURL; self.rating = rating; self.ratingCount = ratingCount; self.genre = genre
@@ -36,6 +38,7 @@ public struct StoreApp: Codable, Hashable, Identifiable, Sendable {
         self.description = description; self.releaseNotes = releaseNotes; self.screenshotURLs = screenshotURLs
         self.storeURL = storeURL; self.currentVersionReleaseDate = currentVersionReleaseDate
         self.releaseDate = releaseDate; self.contentRating = contentRating; self.fileSizeBytes = fileSizeBytes
+        self.genreId = genreId
     }
 }
 

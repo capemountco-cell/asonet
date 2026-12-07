@@ -35,6 +35,8 @@ final class TrackedApp {
     var screenshotURLStrings: [String]
     var formattedPrice: String?
     var currentVersionDate: Date?
+    /// Apple's primary genre id, for category top charts.
+    var genreId: Int?
     var addedAt: Date
     var lastRefreshed: Date?
     var competitorsData: Data
@@ -62,6 +64,7 @@ final class TrackedApp {
         screenshotURLStrings = app.screenshotURLs.map(\.absoluteString)
         formattedPrice = app.formattedPrice
         currentVersionDate = app.currentVersionReleaseDate
+        genreId = app.genreId
         addedAt = Date()
         competitorsData = Data()
         draftTitle = String(app.name.prefix(MetadataLimits.title))
@@ -83,11 +86,23 @@ final class TrackedApp {
         screenshotURLStrings = app.screenshotURLs.isEmpty ? screenshotURLStrings : app.screenshotURLs.map(\.absoluteString)
         formattedPrice = app.formattedPrice
         currentVersionDate = app.currentVersionReleaseDate
+        genreId = app.genreId ?? genreId
     }
 
     var iconURL: URL? { iconURLString.flatMap(URL.init(string:)) }
     var storeURL: URL? { storeURLString.flatMap(URL.init(string:)) ?? URL(string: "https://apps.apple.com/\(country)/app/id\(appId)") }
     var storefront: Storefront { Storefront.forCode(country) }
+
+    /// Category name for chart labels ("Education").
+    var categoryName: String {
+        genreId.flatMap { id in AppCategory.all.first { $0.id == id }?.name } ?? genre ?? "Category"
+    }
+
+    /// The chart an app naturally competes in.
+    var defaultChartKind: ChartKind {
+        let p = (formattedPrice ?? "").lowercased()
+        return p.isEmpty || p == "free" || p.hasPrefix("0") || p.contains("free") ? .topFree : .topPaid
+    }
 
     var competitors: [CompetitorRef] {
         get { (try? JSONDecoder().decode([CompetitorRef].self, from: competitorsData)) ?? [] }

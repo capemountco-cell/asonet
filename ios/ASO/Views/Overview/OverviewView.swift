@@ -24,6 +24,7 @@ struct OverviewView: View {
                         moversCard
                         opportunitiesCard
                     }
+                    ChartPositionsCard(apps: apps)
                     appsCard
                 }
             }
@@ -309,5 +310,64 @@ struct AppSummaryRow: View {
         .frame(minHeight: 60)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where each tracked app sits in the top charts right now, overall and in its category.
+struct ChartPositionsCard: View {
+    @Environment(AppModel.self) private var model
+    let apps: [TrackedApp]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionTitle("Top chart positions", subtitle: "Overall and in each app's category · sampled hourly")
+                .padding(.bottom, 8)
+            ForEach(apps) { app in
+                Button { model.openApp(app, tab: .rankings) } label: { ChartPositionRow(app: app) }
+                    .buttonStyle(.plain)
+                if app.persistentModelID != apps.last?.persistentModelID { Divider() }
+            }
+        }
+        .card()
+        .task(id: apps.map(\.appId)) {
+            for app in apps { _ = try? await model.loadChartHistory(app, kind: app.defaultChartKind, range: .hour) }
+        }
+    }
+}
+
+struct ChartPositionRow: View {
+    @Environment(AppModel.self) private var model
+    let app: TrackedApp
+
+    var body: some View {
+        let kind = app.defaultChartKind
+        let h = model.cachedChartHistory(app, kind: kind, range: .hour)
+        HStack(spacing: 12) {
+            AppIcon(url: app.iconURL, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name).font(.subheadline.weight(.semibold)).foregroundStyle(DS.text).lineLimit(1)
+                Text("Top \(kind.title) · \(app.storefront.flag) \(app.categoryName)").font(.caption).foregroundStyle(DS.textSecondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            position(h, category: false, label: "Overall")
+            position(h, category: true, label: "Category")
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(DS.textTertiary)
+        }
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func position(_ h: ChartRankHistory?, category: Bool, label: String) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: 4) {
+                if let d = h?.change(category: category), d != 0 { DeltaBadge(delta: d) }
+                Text(h?.current(category: category).map { "#\($0)" } ?? (h?.isUnranked(category: category) == true ? "200+" : "—"))
+                    .font(.dsMetric).monospacedDigit()
+                    .foregroundStyle(h?.current(category: category) == nil ? DS.textTertiary : DS.text)
+            }
+            Text(label).font(.caption2).foregroundStyle(DS.textTertiary)
+        }
+        .frame(minWidth: DS.isMac ? 96 : 58, alignment: .trailing)
     }
 }
