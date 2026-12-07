@@ -284,7 +284,7 @@ struct AppSummaryRow: View {
         HStack(spacing: 12) {
             AppIcon(url: app.iconURL, size: 46)
             VStack(alignment: .leading, spacing: 3) {
-                Text(app.name).font(.body.weight(.semibold)).foregroundStyle(DS.text).lineLimit(1)
+                Text(app.name).font(.body.weight(.semibold)).foregroundStyle(DS.text).lineLimit(2)
                 if let p = model.refreshing[app.persistentModelID] {
                     ProgressView(value: p.fraction).frame(maxWidth: 160)
                     Text("Checking “\(p.current)”").font(.caption).foregroundStyle(DS.textTertiary).lineLimit(1)
@@ -294,8 +294,10 @@ struct AppSummaryRow: View {
                 }
             }
             Spacer(minLength: 8)
-            Sparkline(values: app.visibilityPoints.map(\.value))
-                .frame(width: 64, height: 26)
+            if DS.isMac {
+                Sparkline(values: app.visibilityPoints.map(\.value))
+                    .frame(width: 64, height: 26)
+            }
             VStack(alignment: .trailing, spacing: 2) {
                 Text(app.lastRefreshed == nil ? "—" : String(format: "%.1f", app.visibility))
                     .font(.dsMetric).monospacedDigit().foregroundStyle(DS.text)

@@ -165,17 +165,27 @@ struct KeywordsTable: View {
     @State private var sort: KeywordSort = .rank
     @State private var filter: KeywordFilter = .all
 
+    private var filterPicker: some View {
+        Picker("Show", selection: $filter) {
+            ForEach(KeywordFilter.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
     var body: some View {
         let rows = KeywordSort.apply(sort, to: filter.apply(app.keywords))
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Picker("Show", selection: $filter) {
-                    ForEach(KeywordFilter.allCases) { Text($0.title).tag($0) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    filterPicker.frame(width: 380)
+                    Spacer(minLength: 0)
+                    SortMenu(sort: $sort)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 360)
-                Spacer(minLength: 0)
-                SortMenu(sort: $sort)
+                VStack(alignment: .leading, spacing: 8) {
+                    filterPicker
+                    SortMenu(sort: $sort)
+                }
             }
             if app.keywords.isEmpty {
                 ContentUnavailableView {
@@ -268,10 +278,10 @@ struct KeywordTableHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             Text("Keyword").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Rank").frame(width: 64, alignment: .trailing)
-            Text("Change").frame(width: 58, alignment: .trailing)
-            Text("Vol").frame(width: 38, alignment: .trailing)
-            Text("Diff").frame(width: 38, alignment: .trailing)
+            Text("Rank").frame(width: 50, alignment: .trailing)
+            Text(DS.isMac ? "Change" : "+/–").frame(width: 46, alignment: .trailing)
+            Text("Vol").frame(width: 30, alignment: .trailing)
+            Text("Diff").frame(width: 30, alignment: .trailing)
             if DS.isMac {
                 Text("Opp").frame(width: 44, alignment: .trailing)
                 Text("Best").frame(width: 50, alignment: .trailing)
@@ -280,7 +290,7 @@ struct KeywordTableHeader: View {
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(DS.textTertiary)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(minHeight: 36)
         .background(DS.cardRaised)
         .accessibilityHidden(true)
@@ -296,7 +306,7 @@ struct KeywordTableRow: View {
             HStack(spacing: 8) {
                 if showApp { AppIcon(url: keyword.app?.iconURL, size: 24) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(keyword.term).font(.body.weight(.medium)).foregroundStyle(DS.text).lineLimit(1)
+                    Text(keyword.term).font(.body.weight(.medium)).foregroundStyle(DS.text).lineLimit(2)
                     if let error = keyword.lastError {
                         Text(error).font(.caption2).foregroundStyle(DS.warning).lineLimit(1)
                     } else if showApp, let name = keyword.app?.name {
@@ -307,20 +317,20 @@ struct KeywordTableRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            RankBadge(position: keyword.currentPosition).frame(width: 64, alignment: .trailing)
+            RankBadge(position: keyword.currentPosition).frame(width: 50, alignment: .trailing)
             Group {
                 if let c = keyword.change { DeltaBadge(delta: c) } else { Text("—").foregroundStyle(DS.textTertiary) }
             }
-            .frame(width: 58, alignment: .trailing)
-            ScoreCell(value: keyword.volume).frame(width: 38, alignment: .trailing)
-            ScoreCell(value: keyword.difficulty, inverted: true).frame(width: 38, alignment: .trailing)
+            .frame(width: 46, alignment: .trailing)
+            ScoreCell(value: keyword.volume).frame(width: 30, alignment: .trailing)
+            ScoreCell(value: keyword.difficulty, inverted: true).frame(width: 30, alignment: .trailing)
             if DS.isMac {
                 ScoreCell(value: keyword.opportunity).frame(width: 44, alignment: .trailing)
                 Text(keyword.bestPosition.map { "#\($0)" } ?? "—").font(.subheadline).monospacedDigit().foregroundStyle(DS.textSecondary).frame(width: 50, alignment: .trailing)
                 Text(keyword.resultCount.map { $0 >= 200 ? "200+" : "\($0)" } ?? "—").font(.subheadline).monospacedDigit().foregroundStyle(DS.textSecondary).frame(width: 60, alignment: .trailing)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(minHeight: 54)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
