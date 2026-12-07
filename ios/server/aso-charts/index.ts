@@ -3,7 +3,7 @@
 //
 // Apple only publishes the *current* top charts, so history has to be sampled.
 // A pg_cron job calls `collect` every hour. For each storefront in
-// aso_chart_countries it saves the FULL top 200 of every chart (free, paid,
+// aso_chart_countries it saves the FULL chart (Apple returns up to 100) for every chart (free, paid,
 // grossing) overall and in every category, as compact snapshots; that way any app
 // added later already has history from the day recording began (copied in by
 // aso_chart_backfill). Watched apps' positions are also written to
@@ -16,6 +16,7 @@
 //           range: "24h" | "48h" | "72h" | "7d" (hourly points), "30d" | "90d" (daily),
 //                  "1y" (weekly); legacy "hour" | "day" | "week" still accepted
 //   collect (header x-aso-cron: <token>)              run one sampling pass
+//     optional "country": "gb" (one recorded storefront) or "rest" (watched apps elsewhere)
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const CHARTS = ["topfree", "toppaid", "topgrossing"] as const;
@@ -168,8 +169,20 @@ Deno.serve(async (req) => {
     if (!cfg || req.headers.get("x-aso-cron") !== cfg.token) return json(403, { ok: false, error: "Forbidden." });
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const { data: watched } = await db.from("aso_chart_watch").select("country, genre_id").gte("last_requested", since);
-    const pairs = [...new Map((watched ?? []).map((w) => [`${w.country}:${w.genre_id}`, { country: w.country, genre: w.genre_id }])).values()];
-    return json(200, { ok: true, ...(await collect(db, pairs, await fullCountries(db), true)) });
+    let pairs = [...new Map((watched ?? []).map((w) => [`${w.country}:${w.genre_id}`, { country: w.country, genre: w.genre_id }])).values()];
+    let full = await fullCountries(db);
+    // Each recorded storefront gets its own hourly call ("country": "gb"), so one pass stays
+    // short; "country": "rest" samples watched apps in storefronts that aren't recorded in full.
+    if (body.country === "rest") {
+      const recorded = new Set(full);
+      pairs = pairs.filter((p) => !recorded.has(p.country));
+      full = [];
+    } else if (validCountry(body.country)) {
+      const c = body.country;
+      pairs = pairs.filter((p) => p.country === c);
+      full = full.filter((f) => f === c);
+    }
+    return json(200, { ok: true, ...(await collect(db, pairs, full, true)) });
   }
 
   if (body.action === "watch") {
@@ -206,7 +219,7 @@ Deno.serve(async (req) => {
     const genre = watch?.genre_id ?? (typeof body.genreId === "number" ? body.genreId : null);
     const { data: recordedSince } = await db.from("aso_chart_snapshots").select("captured_at")
       .eq("country", country).order("captured_at", { ascending: true }).limit(1);
-    // Sampling times for this storefront, so clients can show "not in top 200" honestly.
+    // Sampling times for this storefront, so clients can show "not in the top 100" honestly.
     const { data: runs } = await db.from("aso_chart_runs").select("captured_at, genre_id")
       .eq("country", country).eq("chart", chart).in("genre_id", genre ? [0, genre] : [0]).gte("captured_at", since)
       .order("captured_at", { ascending: false }).limit(1);
