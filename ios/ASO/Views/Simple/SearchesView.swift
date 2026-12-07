@@ -70,7 +70,9 @@ struct SearchesView: View {
                     for i in offsets { model.deleteKeyword(list[i]) }
                 }
             } header: {
-                if let summary = AppView.searchSummary(keywords) { Text(summary) }
+                if let summary = AppView.searchSummary(keywords) {
+                    Text(summary).font(.subheadline.weight(.semibold)).foregroundStyle(DS.textSecondary).textCase(nil)
+                }
             } footer: {
                 Text(app.lastRefreshed.map { "Checked \($0.relative). Pull down to check again." } ?? "Pull down to check now.")
             }

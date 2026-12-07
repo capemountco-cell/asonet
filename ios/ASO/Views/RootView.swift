@@ -123,7 +123,7 @@ struct MacShell: View {
             set: { item in
                 switch item {
                 case let .app(id)?:
-                    if model.sidebarApp != id { model.paths[.today] = [] }
+                    if model.sidebarApp != id { model.appPath = [] }
                     model.section = .today; model.sidebarApp = id
                 case let .section(s)?:
                     if model.sidebarApp != nil || model.section != s { model.paths[s] = [] }
@@ -179,7 +179,7 @@ struct MacShell: View {
         } detail: {
             Group {
                 if let id = model.sidebarApp, let app = apps.first(where: { $0.persistentModelID == id }) {
-                    NavigationStack(path: Binding(get: { model.path(for: .today) }, set: { model.paths[.today] = $0 })) {
+                    NavigationStack(path: Binding(get: { model.appPath }, set: { model.appPath = $0 })) {
                         AppView(app: app)
                             .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
                     }

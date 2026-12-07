@@ -133,6 +133,7 @@ struct ExploreView: View {
                     ForEach(AppCategory.all) { c in Text(c.name).tag(AppCategory?.some(c)) }
                 }
                 .pickerStyle(.menu)
+                .labelsHidden()
                 .accessibilityIdentifier("chartCategory")
             }
             .padding(.horizontal, 14)

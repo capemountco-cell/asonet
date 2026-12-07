@@ -105,7 +105,7 @@ extension AppModel {
             let best = allKeywords().filter { $0.currentPosition != nil }.min { ($0.currentPosition ?? 999) < ($1.currentPosition ?? 999) }
             if let k = best ?? allKeywords().first, let app = k.app {
                 openApp(app, tab: .keywords)
-                paths[.today, default: []].append(.keyword(k.persistentModelID))
+                open(.keyword(k.persistentModelID))
             }
         case "searches", "keywords":
             if let first { openApp(first, tab: .keywords) }

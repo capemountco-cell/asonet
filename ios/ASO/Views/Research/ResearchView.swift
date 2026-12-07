@@ -44,7 +44,7 @@ struct KeywordAnalysisView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {
                 if let toast { Text(toast).font(.footnote.weight(.medium)).foregroundStyle(DS.positive) }
-                Button { trackTapped() } label: { Label(apps.isEmpty ? "Track an app first" : "Track this keyword", systemImage: "plus") }
+                Button { trackTapped() } label: { Label(apps.isEmpty ? "Track an app first" : "Track this search", systemImage: "plus") }
                     .buttonStyle(.primary)
                     .accessibilityIdentifier("trackKeyword")
             }

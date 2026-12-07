@@ -23,6 +23,8 @@ enum DS {
     static let negative = Color(light: 0xB91C1C, dark: 0xF87171)
     static let warning = Color(light: 0xB45309, dark: 0xFBBF24)
     static let gold = Color(light: 0xF2B300, dark: 0xFACC15)
+    /// Text on a filled accent button: white in light mode, near-black on the lighter dark-mode blue.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0B1220)
     /// Badge fills: green for good news, grey for neutral.
     static let positiveSoft = Color(light: 0xDCFCE7, dark: 0x14532D)
     static let positiveInk = Color(light: 0x14532D, dark: 0xDCFCE7)
@@ -479,7 +481,7 @@ struct Chip: View {
                 if let systemImage { Image(systemName: systemImage).font(.caption.weight(.bold)) }
                 Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
             }
-            .foregroundStyle(isSelected ? Color.white : DS.text)
+            .foregroundStyle(isSelected ? DS.onAccent : DS.text)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
             .background(isSelected ? DS.accent : DS.card, in: Capsule())
@@ -500,7 +502,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(prominent ? Color.white : DS.accent)
+            .foregroundStyle(prominent ? DS.onAccent : DS.accent)
             .padding(.horizontal, 18)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 50)
             .background(prominent ? DS.accent : DS.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))

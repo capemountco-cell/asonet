@@ -186,20 +186,34 @@ struct RankSummaryCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The chosen window, but starting where the samples start (with a sensible minimum),
+    /// so a few hours of history still fill the graph.
     private var xDomain: ClosedRange<Date> {
         let now = Date()
-        return now.addingTimeInterval(-range.span - 1800)...now.addingTimeInterval(1800)
+        let minimum: TimeInterval
+        switch period {
+        case .day: minimum = 6 * 3600
+        case .week: minimum = 2 * 86_400
+        case .month: minimum = 7 * 86_400
+        }
+        let first = plots.map(\.t).min() ?? now.addingTimeInterval(-range.span)
+        let lo = max(now.addingTimeInterval(-range.span), min(first, now.addingTimeInterval(-minimum)))
+        let pad = (now.timeIntervalSince(lo)) * 0.04
+        return lo.addingTimeInterval(-pad)...now.addingTimeInterval(pad)
     }
 
     private var xTicks: [Date] {
         let cal = Calendar.current
         let domain = xDomain
+        let hours = domain.upperBound.timeIntervalSince(domain.lowerBound) / 3600
         let (component, step): (Calendar.Component, Int) = {
-            switch period {
-            case .day: return (.hour, 6)
-            case .week: return (.day, DS.isMac ? 1 : 2)
-            case .month: return (.day, 7)
+            if hours <= 30 {
+                let h = [1, 2, 3, 6].first { hours / Double($0) <= 5 } ?? 6
+                return (.hour, h)
             }
+            let days = hours / 24
+            let d = [1, 2, 7].first { days / Double($0) <= (DS.isMac ? 8 : 5) } ?? 7
+            return (.day, d)
         }()
         var t = cal.dateInterval(of: component == .hour ? .hour : .day, for: domain.lowerBound)?.start ?? domain.lowerBound
         if component == .hour {
@@ -217,11 +231,9 @@ struct RankSummaryCard: View {
     }
 
     private var xFormat: Date.FormatStyle {
-        switch period {
-        case .day: return .dateTime.hour()
-        case .week: return .dateTime.weekday(.abbreviated)
-        case .month: return .dateTime.month(.abbreviated).day()
-        }
+        let hours = xDomain.upperBound.timeIntervalSince(xDomain.lowerBound) / 3600
+        if hours <= 30 { return .dateTime.hour() }
+        return period == .month && hours > 24 * 9 ? .dateTime.month(.abbreviated).day() : .dateTime.weekday(.abbreviated).day()
     }
 
     /// Rank ticks that start at #1.

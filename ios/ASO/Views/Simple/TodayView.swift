@@ -100,7 +100,7 @@ struct TodayView: View {
             if let d = h.windowChange(category: true), d != 0, h.current(category: true) != nil {
                 out.append((d > 0 ? .up : .down, "\(app.name) \(d > 0 ? "moved up" : "dropped") \(abs(d)) place\(abs(d) == 1 ? "" : "s") in \(app.categoryName) in the last 24 hours."))
             } else if let r = h.current(category: true), r <= 10 {
-                out.append((.up, "\(app.name) is in the top 10 of \(app.categoryName) at #\(r)."))
+                out.append((.up, r == 1 ? "\(app.name) holds the top spot in \(app.categoryName)." : "\(app.name) is in the top 10 of \(app.categoryName), at #\(r)."))
             }
         }
         let moves = model.movers(limit: 2)

@@ -86,6 +86,8 @@ final class AppModel {
     /// Mac sidebar can also select a tracked app directly.
     var sidebarApp: PersistentIdentifier?
     var paths: [Section: [Route]] = [:]
+    /// Mac only: pages pushed on top of the app chosen in the sidebar.
+    var appPath: [Route] = []
     var showSettings = false
     var chartKind: ChartKind = .topFree
     /// Country override for Research and Charts ("" = default country).
@@ -152,7 +154,11 @@ final class AppModel {
     /// Opens a route inside a section, switching to it.
     func open(_ route: Route, in section: Section? = nil) {
         let target = section ?? self.section
-        if target != self.section {
+        if DS.isMac, sidebarApp != nil, target == self.section {
+            appPath.append(route)
+            return
+        }
+        if target != self.section || sidebarApp != nil {
             self.section = target
             sidebarApp = nil
         }
@@ -171,7 +177,7 @@ final class AppModel {
         section = .today
         if DS.isMac {
             sidebarApp = id
-            paths[.today] = extra
+            appPath = extra
         } else {
             sidebarApp = nil
             paths[.today] = [.app(id)] + extra
@@ -181,6 +187,7 @@ final class AppModel {
     /// Leaves an app's screen (after it stops being tracked).
     func closeApp() {
         sidebarApp = nil
+        appPath = []
         paths[.today] = []
     }
 

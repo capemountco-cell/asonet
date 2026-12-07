@@ -152,10 +152,13 @@ final class AppModelTests: XCTestCase {
         } else {
             XCTAssertEqual(model.path(for: .today), [.app(id)])
         }
+        func stack() -> [AppModel.Route] { DS.isMac ? model.appPath : model.path(for: .today) }
         model.openApp(app, tab: .keywords)
-        XCTAssertEqual(model.path(for: .today).last, .searches(id))
+        XCTAssertEqual(stack().last, .searches(id))
         model.openApp(app, tab: .metadata)
-        XCTAssertEqual(model.path(for: .today).last, .appTab(id, .metadata))
+        XCTAssertEqual(stack().last, .appTab(id, .metadata))
+        model.open(.keyword(id))
+        XCTAssertEqual(stack().count, DS.isMac ? 2 : 3)
         model.open(.research("habit tracker"), in: .explore)
         XCTAssertEqual(model.section, .explore)
         XCTAssertNil(model.sidebarApp)
