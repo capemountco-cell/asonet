@@ -97,6 +97,9 @@ extension AppModel {
         case "today", "overview", "apps": section = .today
         case "explore", "charts", "research": section = .explore
         case "settings": section = .settings
+        case "countries":
+            section = .settings
+            paths[.settings] = [.countries]
         case "add-app": showAddApp = true
         case "research-result":
             section = .explore

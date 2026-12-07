@@ -32,10 +32,14 @@ struct SettingsView: View {
         @Bindable var model = model
         return Form {
             Section {
-                Picker("Default country", selection: $model.defaultCountry) {
-                    ForEach(Storefront.all) { s in Text("\(s.flag) \(s.name)").tag(s.code) }
+                NavigationLink {
+                    CountryList(country: $model.defaultCountry)
+                } label: {
+                    let s = Storefront.forCode(model.defaultCountry)
+                    LabeledContent("Default country", value: "\(s.flag) \(s.name)")
                 }
-            } header: { Text("Store") } footer: { Text("Used for new apps, research and charts.") }
+                .accessibilityIdentifier("defaultCountry")
+            } header: { Text("Store") } footer: { Text("Used for new apps, research and charts. Chart history is recorded in all \(Storefront.all.count) App Store countries.") }
 
             Section {
                 Toggle("Back up automatically", isOn: $model.autoBackup)

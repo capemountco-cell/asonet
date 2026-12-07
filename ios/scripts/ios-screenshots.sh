@@ -70,6 +70,7 @@ tour() { # prefix
   shoot "${p}10-competitors" app-competitors 6
   shoot "${p}11-reviews" app-reviews 8
   shoot "${p}12-settings" settings 5
+  shoot "${p}13-countries" countries 5
 }
 
 tour ""

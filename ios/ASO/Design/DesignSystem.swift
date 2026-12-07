@@ -457,15 +457,91 @@ struct FilterPill<Content: View>: View {
 
 struct CountryPicker: View {
     @Binding var country: String
+    @State private var choosing = false
     var body: some View {
         let current = Storefront.forCode(country)
-        FilterPill(title: "\(current.flag) \(current.name)") {
-            Picker("Country", selection: $country) {
-                ForEach(Storefront.all) { s in Text("\(s.flag) \(s.name)").tag(s.code) }
+        Button { choosing = true } label: {
+            HStack(spacing: 6) {
+                Text("\(current.flag) \(current.name)")
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(DS.textTertiary)
             }
-            .pickerStyle(.inline)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(DS.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(DS.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(DS.border))
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .fixedSize()
         .accessibilityLabel("Country, \(current.name)")
+        .accessibilityHint("Opens the list of App Store countries")
+        .accessibilityIdentifier("countryPicker")
+        .sheet(isPresented: $choosing) {
+            NavigationStack {
+                CountryList(country: $country)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosing = false } } }
+            }
+            .sheetFrame(width: 420, height: 620)
+        }
+    }
+}
+
+/// Every App Store country, searchable by name or code. Picking one closes the list.
+struct CountryList: View {
+    @Binding var country: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    static func matches(_ query: String) -> [Storefront] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return Storefront.all }
+        return Storefront.all.filter {
+            $0.code.caseInsensitiveCompare(q) == .orderedSame
+                || $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+
+    var body: some View {
+        let current = Storefront.forCode(country)
+        List {
+            if query.isEmpty {
+                Section("Selected") { row(current) }
+            }
+            Section {
+                ForEach(Self.matches(query)) { row($0) }
+            } header: {
+                Text(query.isEmpty ? "All \(Storefront.all.count) countries" : "Matches")
+            } footer: {
+                if Self.matches(query).isEmpty { Text("No App Store country matches “\(query)”.") }
+            }
+        }
+        .searchable(text: $query, prompt: "Search countries")
+        .navigationTitle("Country")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private func row(_ s: Storefront) -> some View {
+        Button {
+            country = s.code
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Text(s.flag).font(.title3).accessibilityHidden(true)
+                Text(s.name).foregroundStyle(DS.text)
+                Spacer()
+                if s.code == country {
+                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(DS.accent)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(s.code == country ? .isSelected : [])
     }
 }
 

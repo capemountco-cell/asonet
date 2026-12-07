@@ -77,6 +77,7 @@ final class AppModel {
         case appTab(PersistentIdentifier, AppTab)
         case keyword(PersistentIdentifier)
         case research(String)
+        case countries
     }
 
     let context: ModelContext

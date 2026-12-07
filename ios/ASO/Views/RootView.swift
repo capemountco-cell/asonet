@@ -68,6 +68,9 @@ struct RouteView: View {
             if let keyword = model.trackedKeyword(id) { KeywordDetailView(keyword: keyword) } else { MissingItemView() }
         case let .research(term):
             KeywordAnalysisView(term: term)
+        case .countries:
+            @Bindable var model = model
+            CountryList(country: $model.defaultCountry)
         }
     }
 }

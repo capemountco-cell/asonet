@@ -187,4 +187,12 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(RankWords.change(-1), "Down 1 place")
         XCTAssertNil(RankWords.change(0))
     }
+
+    func testCountryListSearch() {
+        XCTAssertEqual(CountryList.matches("").count, 174)
+        XCTAssertEqual(CountryList.matches("JP").map(\.code), ["jp"])
+        XCTAssertEqual(CountryList.matches("cote").map(\.code), ["ci"], "accents don't matter")
+        XCTAssertTrue(CountryList.matches("guinea").map(\.code).contains("pg"))
+        XCTAssertTrue(CountryList.matches("zzz").isEmpty)
+    }
 }

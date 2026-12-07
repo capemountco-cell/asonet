@@ -28,6 +28,11 @@ jobs:
           xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Chart server packing tests
+        run: node --experimental-strip-types --test server/aso-charts/frames.test.ts
       - name: ASOKit unit tests (Swift package)
         working-directory: ios/ASOKit
         run: swift test

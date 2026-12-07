@@ -237,6 +237,31 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(Storefront.forCode("zz").code, "us")
         XCTAssertEqual(Storefront.us.flag, "🇺🇸")
     }
+
+    func testEveryAppStoreCountryIsListed() {
+        let codes = Storefront.all.map(\.code)
+        XCTAssertEqual(codes.count, 174)
+        XCTAssertEqual(Set(codes).count, codes.count, "no duplicates")
+        XCTAssertTrue(codes.allSatisfy { $0.count == 2 && $0 == $0.lowercased() })
+        for code in ["us", "gb", "jp", "br", "ng", "vn", "kz", "fj", "zw"] { XCTAssertTrue(codes.contains(code), code) }
+        let names = Storefront.all.map(\.name)
+        XCTAssertEqual(names, names.sorted { $0.compare($1, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedAscending }, "sorted by name")
+        // Known storefront ids are unique; unknown ones are 0 and skip search suggestions.
+        let ids = Storefront.all.map(\.storefrontId).filter { $0 > 0 }
+        XCTAssertEqual(Set(ids).count, ids.count)
+        XCTAssertEqual(Storefront.forCode("vn").storefrontId, 143471)
+        XCTAssertFalse(Storefront.forCode("fj").hasSearchSuggestions)
+        XCTAssertEqual(Storefront.forCode("fj").name, "Fiji")
+    }
+
+    func testHintsSkipStorefrontsWithoutAnId() async {
+        do {
+            _ = try await AppStoreClient().hints("photo", country: "fj")
+            XCTFail("expected no suggestions for a storefront without an id")
+        } catch {
+            XCTAssertEqual(error as? AppStoreError, .emptyResponse)
+        }
+    }
 }
 
 final class ChartRankTests: XCTestCase {

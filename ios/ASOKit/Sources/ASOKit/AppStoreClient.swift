@@ -120,7 +120,10 @@ public actor AppStoreClient {
     public func hints(_ term: String, country: String) async throws -> [String] {
         let key = "\(country)|\(term.lowercased())"
         if let cached = hintCache[key] { return cached }
-        let store = Storefront.forCode(country)
+        // Without Apple's storefront id the endpoint would answer for another country; report it as unavailable.
+        guard let store = Storefront.all.first(where: { $0.code == country.lowercased() }), store.hasSearchSuggestions else {
+            throw AppStoreError.emptyResponse
+        }
         let u = url("https://search.itunes.apple.com/WebObjects/MZSearchHints.woa/wa/hints", [
             "clientApplication": "Software", "term": term,
         ])
