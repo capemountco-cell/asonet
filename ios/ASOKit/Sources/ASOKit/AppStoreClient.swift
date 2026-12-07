@@ -147,9 +147,14 @@ public actor AppStoreClient {
         return reachedAny ? .absent : .unavailable
     }
 
-    public func topChart(_ kind: ChartKind, country: String, limit: Int = 100) async throws -> [ChartEntry] {
-        let u = URL(string: "https://itunes.apple.com/\(country)/rss/\(kind.feedName)/limit=\(limit)/json")!
-        return try AppStoreParsing.chart(fromRSS: try await fetch(u))
+    /// Chart feed URL. With a category, Apple returns that category's own ranking (1…limit).
+    public nonisolated static func chartURL(_ kind: ChartKind, country: String, limit: Int = 100, categoryId: Int? = nil) -> URL {
+        let genre = categoryId.map { "/genre=\($0)" } ?? ""
+        return URL(string: "https://itunes.apple.com/\(country)/rss/\(kind.feedName)/limit=\(min(max(limit, 1), 200))\(genre)/json")!
+    }
+
+    public func topChart(_ kind: ChartKind, country: String, limit: Int = 100, categoryId: Int? = nil) async throws -> [ChartEntry] {
+        try AppStoreParsing.chart(fromRSS: try await fetch(Self.chartURL(kind, country: country, limit: limit, categoryId: categoryId)))
     }
 
     public func reviews(appId: Int, country: String, page: Int = 1) async throws -> [AppReview] {

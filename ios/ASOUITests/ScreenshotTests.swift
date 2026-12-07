@@ -126,6 +126,16 @@ final class ScreenshotTests: XCTestCase {
         _ = chartRow.waitForExistence(timeout: 40)
         sleep(2)
         shot("charts")
+        // Per-category grossing chart (its own 1…100 ranking).
+        app.buttons["Grossing"].firstMatch.tap()
+        let categoryChip = app.buttons["Books"].firstMatch
+        if categoryChip.waitForExistence(timeout: 5) {
+            if !categoryChip.isHittable { categoryChip.swipeLeft() }
+            if categoryChip.isHittable { categoryChip.tap() }
+            _ = chartRow.waitForExistence(timeout: 40)
+            sleep(2)
+            shot("charts-category-grossing")
+        }
         if chartRow.exists {
             chartRow.tap()
             _ = app.buttons["Track as my app"].waitForExistence(timeout: 30)

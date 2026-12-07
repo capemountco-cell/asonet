@@ -9,12 +9,12 @@ struct ChartsView: View {
     @State private var entries: [ChartEntry] = []
     @State private var loading = false
     @State private var error: String?
-    @State private var genre: String = "All"
+    /// nil = all categories (the overall chart).
+    @State private var category: AppCategory?
     @State private var preview: ChartEntry?
 
     private var activeCountry: String { country.isEmpty ? model.defaultCountry : country }
-    private var genres: [String] { ["All"] + Array(Set(entries.compactMap(\.genre))).sorted() }
-    private var filtered: [ChartEntry] { genre == "All" ? entries : entries.filter { $0.genre == genre } }
+    private var categoryOptions: [AppCategory?] { [nil] + AppCategory.all.map { Optional($0) } }
 
     var body: some View {
         NavigationStack {
@@ -23,16 +23,15 @@ struct ChartsView: View {
                     PageHeader(eyebrow: "Market", title: "Top charts", subtitle: "See who's winning right now, and spot competitors to watch.")
                     ChipRow(items: ChartKind.allCases, title: { $0.title }, selection: kind) { kind = $0 }
                     CountryMenu(country: $country)
-                    if genres.count > 2 {
-                        ChipRow(items: genres, title: { $0 }, selection: genre) { genre = $0 }
-                    }
-                    if loading && entries.isEmpty {
+                    ChipRow(items: categoryOptions, title: { $0?.name ?? "All categories" }, selection: category) { category = $0 }
+                    if loading {
                         ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 200)
                     } else if let error, entries.isEmpty {
                         ErrorBanner(message: error) { Task { await load() } }
                     } else {
+                        Eyebrow("Top \(kind.title) · \(category?.name ?? "All categories") · \(Storefront.forCode(activeCountry).name)")
                         LazyVStack(spacing: 0) {
-                            ForEach(filtered) { entry in
+                            ForEach(entries) { entry in
                                 Button { preview = entry } label: { ChartRow(entry: entry) }
                                     .buttonStyle(.plain)
                                     .accessibilityIdentifier("chartRow")
@@ -48,7 +47,7 @@ struct ChartsView: View {
             .refreshable { await load() }
             .asoBackground()
             .toolbar(.hidden, for: .navigationBar)
-            .task(id: "\(kind.rawValue)-\(activeCountry)") { await load() }
+            .task(id: "\(kind.rawValue)-\(activeCountry)-\(category?.id ?? 0)") { await load() }
             .sheet(item: $preview) { entry in StoreAppSheet(appId: entry.id, country: activeCountry) }
         }
     }
@@ -57,8 +56,7 @@ struct ChartsView: View {
         loading = true
         defer { loading = false }
         do {
-            entries = try await model.client.topChart(kind, country: activeCountry, limit: 100)
-            if !genres.contains(genre) { genre = "All" }
+            entries = try await model.client.topChart(kind, country: activeCountry, limit: 100, categoryId: category?.id)
             error = nil
         } catch {
             self.error = error.localizedDescription

@@ -194,6 +194,15 @@ final class ParsingTests: XCTestCase {
         XCTAssertNotNil(reviews[0].date)
     }
 
+    func testChartURLPerCategory() {
+        XCTAssertEqual(AppStoreClient.chartURL(.topGrossing, country: "us").absoluteString,
+                       "https://itunes.apple.com/us/rss/topgrossingapplications/limit=100/json")
+        XCTAssertEqual(AppStoreClient.chartURL(.topFree, country: "gb", limit: 50, categoryId: 6012).absoluteString,
+                       "https://itunes.apple.com/gb/rss/topfreeapplications/limit=50/genre=6012/json")
+        XCTAssertEqual(Set(AppCategory.all.map(\.id)).count, AppCategory.all.count)
+        XCTAssertEqual(AppCategory.all.map(\.name), AppCategory.all.map(\.name).sorted())
+    }
+
     func testUpscaleArtwork() {
         XCTAssertEqual(AppStoreParsing.upscaleArtwork("https://x/a/100x100bb.png", to: 200), "https://x/a/200x200bb.png")
         XCTAssertEqual(AppStoreParsing.upscaleArtwork("https://x/a.png", to: 200), "https://x/a.png")
