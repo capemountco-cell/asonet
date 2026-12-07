@@ -167,7 +167,7 @@ struct TodayAppCard: View {
         case let (c?, a?): return "#\(c) in \(app.categoryName) · #\(a) overall"
         case let (c?, nil): return "#\(c) in \(app.categoryName)"
         case let (nil, a?): return "#\(a) overall"
-        default: return "Not in the top 200 of \(app.categoryName) yet"
+        default: return "Not in the top 100 of \(app.categoryName) yet"
         }
     }
 }

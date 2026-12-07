@@ -75,12 +75,12 @@ struct RankSummaryCard: View {
         let cat = h.current(category: true), all = h.current(category: false)
         if cat == nil && all == nil {
             if h.lastSampledAt == nil { return "We've started checking the charts every hour. The first result appears within the hour." }
-            return "\(app.name) isn't in the top 200 \(kind.title.lowercased()) apps right now, overall or in \(app.categoryName). We check every hour."
+            return "\(app.name) isn't in the top 100 \(kind.title.lowercased()) apps right now, overall or in \(app.categoryName). We check every hour."
         }
         var first: String
         switch (cat, all) {
         case let (c?, a?): first = "You're #\(c) in \(app.categoryName) and #\(a) overall in Top \(kind.title)."
-        case let (c?, nil): first = "You're #\(c) in \(app.categoryName) in Top \(kind.title). You're not in the overall top 200."
+        case let (c?, nil): first = "You're #\(c) in \(app.categoryName) in Top \(kind.title). You're not in the overall top 100."
         case let (nil, a?): first = "You're #\(a) overall in Top \(kind.title)."
         default: first = ""
         }
@@ -181,7 +181,7 @@ struct RankSummaryCard: View {
             .frame(width: 26, height: 10)
             .accessibilityHidden(true)
             Text(title).font(.subheadline).foregroundStyle(DS.textSecondary)
-            Text(rank.map { "#\($0)" } ?? "200+").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(DS.text)
+            Text(rank.map { "#\($0)" } ?? "100+").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(DS.text)
         }
         .accessibilityElement(children: .combine)
     }

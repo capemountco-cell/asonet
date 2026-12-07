@@ -89,7 +89,7 @@ struct ChartRanksSection: View {
     private func rankText(category: Bool) -> String {
         guard let history else { return "—" }
         if let r = history.current(category: category) { return "#\(r)" }
-        return history.isUnranked(category: category) ? "200+" : "—"
+        return history.isUnranked(category: category) ? "100+" : "—"
     }
 
     private func footnote(category: Bool) -> String {
@@ -97,7 +97,7 @@ struct ChartRanksSection: View {
         if history.current(category: category) != nil {
             return history.windowChange(category: category) == nil ? "now" : "over \(range.title)"
         }
-        return history.isUnranked(category: category) ? "not in top 200" : "no samples yet"
+        return history.isUnranked(category: category) ? "not in top 100" : "no samples yet"
     }
 
     // MARK: Chart
@@ -278,7 +278,7 @@ struct ChartRanksSection: View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text(title).font(.caption2).foregroundStyle(DS.textSecondary).lineLimit(1)
-            Text(p.map { rankLabel($0) } ?? "200+").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(DS.text)
+            Text(p.map { rankLabel($0) } ?? "100+").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(DS.text)
         }
     }
 
@@ -289,7 +289,7 @@ struct ChartRanksSection: View {
     private var emptyMessage: String {
         guard let history else { return loading ? "Loading chart history…" : "No chart history yet." }
         if history.lastSampledAt == nil { return "Sampling has started. The first hourly snapshot appears within the hour." }
-        return "\(app.name) isn't in the top 200 \(chart.title.lowercased()) apps overall or in \(app.categoryName) in the \(range.periodLabel). It's checked every hour."
+        return "\(app.name) isn't in the top 100 \(chart.title.lowercased()) apps overall or in \(app.categoryName) in the \(range.periodLabel). It's checked every hour."
     }
 
     // MARK: Table
