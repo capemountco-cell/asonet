@@ -167,9 +167,9 @@ struct ChartRanksSection: View {
                     }
                 }
                 .chartForegroundStyleScale(["Overall": DS.accent, app.categoryName: DS.series[1]])
-                .chartYScale(domain: .automatic(includesZero: false, reversed: true))
+                .chartYScale(domain: yDomain(data), range: .plotDimension(padding: 8))
                 .chartYAxis {
-                    AxisMarks(position: .leading) { v in
+                    AxisMarks(position: .leading, values: yTicks(data)) { v in
                         AxisGridLine()
                         AxisValueLabel { if let r = v.as(Double.self) { Text("#\(Int(r))") } }
                     }
@@ -190,10 +190,61 @@ struct ChartRanksSection: View {
     }
 
     private var xAxis: some AxisContent {
-        AxisMarks(values: .automatic(desiredCount: DS.isMac ? 8 : 5)) { _ in
+        AxisMarks(values: xTicks) { _ in
             AxisGridLine()
-            AxisValueLabel(format: axisFormat)
+            AxisValueLabel(format: axisFormat, collisionResolution: .greedy)
         }
+    }
+
+    /// Tick dates inside the window, kept clear of the right edge so labels aren't clipped.
+    private var xTicks: [Date] {
+        let cal = Calendar.current
+        let domain = xDomain
+        let (component, step): (Calendar.Component, Int) = {
+            switch range {
+            case .h24: return (.hour, DS.isMac ? 3 : 6)
+            case .h48: return (.hour, DS.isMac ? 6 : 12)
+            case .h72: return (.day, 1)
+            case .d7: return (.day, DS.isMac ? 1 : 2)
+            case .d30: return (.day, 7)
+            case .d90: return (.month, 1)
+            case .y1: return (.month, DS.isMac ? 1 : 2)
+            }
+        }()
+        var start = cal.dateInterval(of: component == .month ? .month : (component == .day ? .day : .hour), for: domain.lowerBound)?.start ?? domain.lowerBound
+        if component == .hour {
+            let h = cal.component(.hour, from: start)
+            start = cal.date(byAdding: .hour, value: (step - h % step) % step, to: start) ?? start
+        }
+        let edge = domain.upperBound.addingTimeInterval(-(domain.upperBound.timeIntervalSince(domain.lowerBound)) * 0.07)
+        var ticks: [Date] = []
+        var t = start
+        while t <= edge {
+            if t >= domain.lowerBound { ticks.append(t) }
+            guard let next = cal.date(byAdding: component, value: step, to: t) else { break }
+            t = next
+        }
+        return ticks
+    }
+
+    /// Reversed rank domain so #1 sits at the top.
+    private func yDomain(_ data: [Plot]) -> [Double] {
+        let top = yTicks(data)
+        return [top.last ?? 10, 1]
+    }
+
+    /// Rank ticks that start at #1, never #0.
+    private func yTicks(_ data: [Plot]) -> [Double] {
+        let maxRank = data.map(\.rank).max() ?? 10
+        let steps: [Double] = [1, 2, 5, 10, 20, 25, 50]
+        let step = steps.first { maxRank / $0 <= 5 } ?? 50
+        var ticks: [Double] = [1]
+        var v = step
+        while v <= maxRank + step {
+            if v > 1 { ticks.append(v) }
+            v += step
+        }
+        return ticks
     }
 
     private var axisFormat: Date.FormatStyle {
