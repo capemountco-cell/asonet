@@ -3,129 +3,6 @@ import SwiftData
 import ASOKit
 
 /// Keyword explorer: autocomplete-driven search with scores for any term.
-struct ResearchView: View {
-    @Environment(AppModel.self) private var model
-    @Query(sort: \TrackedApp.addedAt) private var apps: [TrackedApp]
-    @State private var query = ""
-    @State private var hints: [String] = []
-    @State private var hintTask: Task<Void, Never>?
-
-    var body: some View {
-        @Bindable var model = model
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 10) {
-                    SearchField(placeholder: "Search any keyword, e.g. habit tracker", text: $query, identifier: "researchField") { open(query) }
-                        .onChange(of: query) { _, v in loadHints(v) }
-                    HStack(spacing: 8) {
-                        CountryPicker(country: Binding(get: { model.activeMarketCountry }, set: { model.marketCountry = $0 }))
-                        Spacer()
-                    }
-                }
-
-                if !hints.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        SectionTitle("App Store suggestions", subtitle: "In the order Apple's autocomplete shows them").padding(.bottom, 8)
-                        ForEach(Array(hints.enumerated()), id: \.offset) { index, hint in
-                            Button { open(hint) } label: {
-                                HStack(spacing: 12) {
-                                    Text("\(index + 1)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(DS.textTertiary).frame(width: 20)
-                                    Text(hint).font(.body).foregroundStyle(DS.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(DS.textTertiary)
-                                }
-                                .frame(minHeight: 48)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            if index < hints.count - 1 { Divider() }
-                        }
-                    }
-                    .card()
-                }
-
-                if query.isEmpty {
-                    if !model.recentSearches.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle("Recent searches") {
-                                Button("Clear") { model.recentSearches = [] }.font(.subheadline).frame(minHeight: DS.minTouch)
-                            }
-                            FlowLayout(spacing: 8) {
-                                ForEach(model.recentSearches, id: \.self) { term in
-                                    Chip(title: term, systemImage: "clock.arrow.circlepath") { open(term) }
-                                }
-                            }
-                        }
-                        .card()
-                    }
-                    let tracked = apps.flatMap(\.keywords).sorted { ($0.opportunity ?? 0) > ($1.opportunity ?? 0) }.prefix(12).map(\.term)
-                    if !tracked.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle("From your keywords", subtitle: "Dig into related searches")
-                            FlowLayout(spacing: 8) {
-                                ForEach(Array(Set(tracked)).sorted(), id: \.self) { term in
-                                    Chip(title: term) { open(term) }
-                                }
-                            }
-                        }
-                        .card()
-                    }
-                    guide
-                }
-            }
-            .padding(DS.gutter)
-            .frame(maxWidth: 900)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .canvasBackground()
-        .navigationTitle("Research")
-        .onChange(of: model.marketCountry) { _, _ in loadHints(query) }
-    }
-
-    private var guide: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("How scores work")
-            legend("chart.bar.fill", DS.accent, "Volume", "How often people search it, estimated from how early Apple's autocomplete suggests it.")
-            legend("shield.lefthalf.filled", DS.warning, "Difficulty", "How strong the top 10 apps are (ratings) and how many target the term in their title.")
-            legend("sparkles", DS.positive, "Opportunity", "High volume with low difficulty. Chase these first.")
-        }
-        .card()
-    }
-
-    private func legend(_ icon: String, _ color: Color, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).foregroundStyle(color).frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(DS.text)
-                Text(text).font(.footnote).foregroundStyle(DS.textSecondary)
-            }
-        }
-    }
-
-    private func open(_ term: String) {
-        let t = TextNormalizer.normalize(term)
-        guard !t.isEmpty else { return }
-        model.rememberSearch(t)
-        model.open(.research(t), in: .research)
-    }
-
-    private func loadHints(_ text: String) {
-        hintTask?.cancel()
-        let t = text.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { hints = []; return }
-        let c = model.activeMarketCountry
-        hintTask = Task {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            let result = (try? await model.client.hints(t, country: c)) ?? []
-            guard !Task.isCancelled else { return }
-            hints = result
-        }
-    }
-}
-
-/// Full analysis of one keyword: scores, related searches and top results.
 struct KeywordAnalysisView: View {
     @Environment(AppModel.self) private var model
     @Query(sort: \TrackedApp.addedAt) private var apps: [TrackedApp]
@@ -232,7 +109,7 @@ struct KeywordAnalysisView: View {
             SectionTitle("Related searches", subtitle: "Tap to analyse")
             FlowLayout(spacing: 8) {
                 ForEach(a.relatedSearches, id: \.self) { s in
-                    Chip(title: s) { model.open(.research(s), in: .research) }
+                    Chip(title: s) { model.open(.research(s)) }
                 }
             }
         }

@@ -2,64 +2,6 @@ import SwiftUI
 import SwiftData
 import ASOKit
 
-struct AppsListView: View {
-    @Environment(AppModel.self) private var model
-    @Query(sort: \TrackedApp.addedAt) private var apps: [TrackedApp]
-    @State private var pendingDelete: TrackedApp?
-
-    var body: some View {
-        Group {
-            if apps.isEmpty {
-                ContentUnavailableView {
-                    Label("No apps yet", systemImage: "app.badge")
-                } description: {
-                    Text("Track your app or a competitor to follow its keyword ranks.")
-                } actions: {
-                    Button("Track an app") { model.showAddApp = true }.buttonStyle(.primary(fullWidth: false))
-                }
-            } else {
-                List {
-                    Section {
-                        ForEach(apps) { app in
-                            Button { model.openApp(app) } label: { AppSummaryRow(app: app) }
-                                .buttonStyle(.plain)
-                                .swipeActions {
-                                    Button(role: .destructive) { pendingDelete = app } label: { Label("Stop tracking", systemImage: "trash") }
-                                    Button { Task { await model.refresh(app) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                                        .tint(DS.accent)
-                                }
-                                .contextMenu {
-                                    Button { Task { await model.refresh(app) } } label: { Label("Refresh ranks", systemImage: "arrow.clockwise") }
-                                    Button { model.openApp(app, tab: .metadata) } label: { Label("Optimize metadata", systemImage: "text.cursor") }
-                                    Button(role: .destructive) { pendingDelete = app } label: { Label("Stop tracking", systemImage: "trash") }
-                                }
-                        }
-                    } footer: {
-                        Text("Swipe an app to refresh or stop tracking it.")
-                    }
-                }
-                .groupedList()
-                .scrollContentBackground(.hidden)
-            }
-        }
-        .canvasBackground()
-        .navigationTitle("Apps")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { model.showAddApp = true } label: { Label("Track app", systemImage: "plus") }
-            }
-        }
-        .confirmationDialog("Stop tracking \(pendingDelete?.name ?? "this app")?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
-            Button("Stop tracking", role: .destructive) {
-                if let app = pendingDelete { model.deleteApp(app) }
-                pendingDelete = nil
-            }
-        } message: {
-            Text("Its keywords and rank history are deleted from this \(Platform.deviceName).")
-        }
-    }
-}
-
 // MARK: - App search
 
 /// Search the App Store by name, or paste an App Store link / numeric id.

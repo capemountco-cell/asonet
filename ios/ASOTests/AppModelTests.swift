@@ -142,12 +142,46 @@ final class AppModelTests: XCTestCase {
     func testOpenRoutesSwitchSection() throws {
         let model = try makeModel()
         let app = model.addApp(storeApp(42), country: "us", seedKeywords: false)
+        let id = app.persistentModelID
+        model.section = .explore
+        model.openApp(app)
+        XCTAssertEqual(model.section, .today)
+        if DS.isMac {
+            XCTAssertEqual(model.sidebarApp, id)
+            XCTAssertEqual(model.path(for: .today), [])
+        } else {
+            XCTAssertEqual(model.path(for: .today), [.app(id)])
+        }
+        model.openApp(app, tab: .keywords)
+        XCTAssertEqual(model.path(for: .today).last, .searches(id))
         model.openApp(app, tab: .metadata)
-        XCTAssertEqual(model.section, .apps)
-        XCTAssertEqual(model.pendingAppTab, .metadata)
-        XCTAssertEqual(model.path(for: .apps), [.app(app.persistentModelID)])
-        model.open(.research("habit tracker"), in: .research)
-        XCTAssertEqual(model.section, .research)
-        XCTAssertEqual(model.path(for: .research), [.research("habit tracker")])
+        XCTAssertEqual(model.path(for: .today).last, .appTab(id, .metadata))
+        model.open(.research("habit tracker"), in: .explore)
+        XCTAssertEqual(model.section, .explore)
+        XCTAssertNil(model.sidebarApp)
+        XCTAssertEqual(model.path(for: .explore), [.research("habit tracker")])
+        model.closeApp()
+        XCTAssertEqual(model.path(for: .today), [])
+    }
+
+    func testSearchSummaryInPlainWords() throws {
+        let model = try makeModel()
+        let app = model.addApp(storeApp(7), country: "us", seedKeywords: false)
+        XCTAssertNil(AppView.searchSummary([]))
+        model.addKeywords(["alpha", "beta"], to: app)
+        XCTAssertEqual(AppView.searchSummary(app.keywords), "2 to check · pull down to check now")
+        let mine = storeApp(7)
+        let byTerm = app.keywords.sorted { $0.term < $1.term }
+        model.record(results: [mine], for: byTerm[0], in: app)
+        model.record(results: [storeApp(1), mine], for: byTerm[1], in: app)
+        XCTAssertEqual(AppView.searchSummary(app.keywords), "2 checked · all in the top 2")
+        model.record(results: [storeApp(1)], for: byTerm[1], in: app)
+        XCTAssertEqual(AppView.searchSummary(app.keywords), "2 checked · 1 in the top 10")
+        XCTAssertEqual(RankWords.place(1), "First result")
+        XCTAssertEqual(RankWords.place(7), "In the top 10")
+        XCTAssertEqual(RankWords.place(nil), "Not in the top 200")
+        XCTAssertEqual(RankWords.change(3), "Up 3 places")
+        XCTAssertEqual(RankWords.change(-1), "Down 1 place")
+        XCTAssertNil(RankWords.change(0))
     }
 }

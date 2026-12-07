@@ -42,11 +42,11 @@ struct SectionRoot: View {
     let section: AppModel.Section
     var body: some View {
         switch section {
-        case .overview: OverviewView()
-        case .apps: AppsListView()
-        case .keywords: KeywordsView()
-        case .research: ResearchView()
-        case .charts: ChartsView()
+        case .today: TodayView()
+        case .explore: ExploreView()
+        case .settings:
+            SettingsView(embedded: true)
+                .navigationTitle("Settings")
         }
     }
 }
@@ -57,7 +57,13 @@ struct RouteView: View {
     var body: some View {
         switch route {
         case let .app(id):
-            if let app = model.trackedApp(id) { AppDetailView(app: app) } else { MissingItemView() }
+            if let app = model.trackedApp(id) { AppView(app: app) } else { MissingItemView() }
+        case let .searches(id):
+            if let app = model.trackedApp(id) { SearchesView(app: app) } else { MissingItemView() }
+        case let .appTab(id, tab):
+            if let app = model.trackedApp(id) {
+                if tab == .keywords { SearchesView(app: app) } else { AppToolView(app: app, tab: tab) }
+            } else { MissingItemView() }
         case let .keyword(id):
             if let keyword = model.trackedKeyword(id) { KeywordDetailView(keyword: keyword) } else { MissingItemView() }
         case let .research(term):
@@ -92,7 +98,7 @@ struct PhoneShell: View {
         TabView(selection: $model.section) {
             ForEach(AppModel.Section.allCases) { section in
                 SectionStack(section: section)
-                    .tabItem { Label(section == .charts ? "Charts" : section.title, systemImage: section.systemImage) }
+                    .tabItem { Label(section.title, systemImage: section.systemImage) }
                     .tag(section)
             }
         }
@@ -117,9 +123,11 @@ struct MacShell: View {
             set: { item in
                 switch item {
                 case let .app(id)?:
-                    if model.sidebarApp != id { model.paths[.apps] = [] }
-                    model.section = .apps; model.sidebarApp = id
-                case let .section(s)?: model.section = s; model.sidebarApp = nil
+                    if model.sidebarApp != id { model.paths[.today] = [] }
+                    model.section = .today; model.sidebarApp = id
+                case let .section(s)?:
+                    if model.sidebarApp != nil || model.section != s { model.paths[s] = [] }
+                    model.section = s; model.sidebarApp = nil
                 case nil: break
                 }
             })
@@ -129,25 +137,25 @@ struct MacShell: View {
         NavigationSplitView {
             List(selection: selection) {
                 Section {
-                    ForEach(AppModel.Section.allCases) { section in
+                    ForEach([AppModel.Section.today, .explore]) { section in
                         Label(section.title, systemImage: section.systemImage).tag(SidebarItem.section(section))
                     }
                 }
-                Section("My Apps") {
+                Section("Your apps") {
                     ForEach(apps) { app in
                         HStack(spacing: 8) {
-                            AppIcon(url: app.iconURL, size: 20)
+                            AppIcon(url: app.iconURL, size: 24)
                             Text(app.name).lineLimit(1)
                             Spacer()
                             if model.isRefreshing(app) { ProgressView().controlSize(.mini) }
                         }
                         .tag(SidebarItem.app(app.persistentModelID))
                         .contextMenu {
-                            Button("Refresh Ranks") { Task { await model.refresh(app) } }
-                            Button("Stop Tracking", role: .destructive) { model.deleteApp(app) }
+                            Button("Check Again") { Task { await model.refresh(app) } }
+                            Button("Stop Tracking", role: .destructive) { if model.sidebarApp == app.persistentModelID { model.closeApp() }; model.deleteApp(app) }
                         }
                     }
-                    Button { model.showAddApp = true } label: { Label("Track App…", systemImage: "plus") }
+                    Button { model.showAddApp = true } label: { Label("Track an app…", systemImage: "plus") }
                         .buttonStyle(.plain).foregroundStyle(DS.accent)
                 }
             }
@@ -171,8 +179,8 @@ struct MacShell: View {
         } detail: {
             Group {
                 if let id = model.sidebarApp, let app = apps.first(where: { $0.persistentModelID == id }) {
-                    NavigationStack(path: Binding(get: { model.path(for: .apps) }, set: { model.paths[.apps] = $0 })) {
-                        AppDetailView(app: app)
+                    NavigationStack(path: Binding(get: { model.path(for: .today) }, set: { model.paths[.today] = $0 })) {
+                        AppView(app: app)
                             .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
                     }
                     .id(id)

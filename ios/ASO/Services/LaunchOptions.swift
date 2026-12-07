@@ -94,21 +94,25 @@ extension AppModel {
         guard let screen = o.screen else { return }
         let first = apps().first
         switch screen {
-        case "overview": section = .overview
-        case "apps": section = .apps
-        case "keywords": section = .keywords
-        case "research": section = .research
-        case "charts": section = .charts
-        case "settings": showSettings = true
+        case "today", "overview", "apps": section = .today
+        case "explore", "charts", "research": section = .explore
+        case "settings": section = .settings
         case "add-app": showAddApp = true
-        case "research-result": open(.research(o.research ?? "habit tracker"), in: .research)
+        case "research-result":
+            section = .explore
+            paths[.explore] = [.research(o.research ?? "habit tracker")]
         case "keyword":
             let best = allKeywords().filter { $0.currentPosition != nil }.min { ($0.currentPosition ?? 999) < ($1.currentPosition ?? 999) }
-            if let k = best ?? allKeywords().first { open(.keyword(k.persistentModelID), in: .keywords) }
+            if let k = best ?? allKeywords().first, let app = k.app {
+                openApp(app, tab: .keywords)
+                paths[.today, default: []].append(.keyword(k.persistentModelID))
+            }
+        case "searches", "keywords":
+            if let first { openApp(first, tab: .keywords) }
         default:
             if screen.hasPrefix("app"), let first {
-                let tabName = screen.split(separator: "-").dropFirst().first.map(String.init) ?? "keywords"
-                openApp(first, tab: AppTab(rawValue: tabName) ?? .keywords)
+                let tabName = screen.split(separator: "-").dropFirst().first.map(String.init)
+                openApp(first, tab: tabName.flatMap(AppModel.AppTab.init(rawValue:)))
             }
         }
     }

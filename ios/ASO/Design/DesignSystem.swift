@@ -12,25 +12,34 @@ import AppKit
 /// canvas, one confident blue) that adapts to dark mode.
 enum DS {
     static let accent = Color.accentColor
-    static let canvas = Color(light: 0xF3F5F9, dark: 0x0C0F14)
+    static let canvas = Color(light: 0xF6F7F9, dark: 0x0C0F14)
     static let card = Color(light: 0xFFFFFF, dark: 0x161A21)
-    static let cardRaised = Color(light: 0xF7F8FB, dark: 0x1D222B)
-    static let border = Color(light: 0xE3E7EE, dark: 0x262C36)
+    static let cardRaised = Color(light: 0xF1F5F9, dark: 0x1D222B)
+    static let border = Color(light: 0xE2E8F0, dark: 0x2A313C)
     static let text = Color(light: 0x0F172A, dark: 0xF1F4F9)
-    static let textSecondary = Color(light: 0x5B6475, dark: 0x9AA4B5)
-    static let textTertiary = Color(light: 0x8C95A6, dark: 0x6B7486)
-    static let positive = Color(light: 0x14975A, dark: 0x34D399)
-    static let negative = Color(light: 0xDC3B3B, dark: 0xF87171)
-    static let warning = Color(light: 0xD18A00, dark: 0xFBBF24)
+    static let textSecondary = Color(light: 0x475569, dark: 0xA9B3C4)
+    static let textTertiary = Color(light: 0x64748B, dark: 0x8A94A6)
+    static let positive = Color(light: 0x15803D, dark: 0x4ADE80)
+    static let negative = Color(light: 0xB91C1C, dark: 0xF87171)
+    static let warning = Color(light: 0xB45309, dark: 0xFBBF24)
     static let gold = Color(light: 0xF2B300, dark: 0xFACC15)
+    /// Badge fills: green for good news, grey for neutral.
+    static let positiveSoft = Color(light: 0xDCFCE7, dark: 0x14532D)
+    static let positiveInk = Color(light: 0x14532D, dark: 0xDCFCE7)
+    static let negativeSoft = Color(light: 0xFEE2E2, dark: 0x7F1D1D)
+    static let negativeInk = Color(light: 0x7F1D1D, dark: 0xFEE2E2)
+    static let neutralSoft = Color(light: 0xEEF2F6, dark: 0x262C36)
+    static let accentSoft = Color(light: 0xDBEAFE, dark: 0x1E3A8A)
+    /// The category line on rank charts (solid orange); overall is the accent, dashed.
+    static let categoryLine = Color(light: 0xC2410C, dark: 0xFB923C)
 
     /// Series colours for multi-line charts (accent first).
     static let series: [Color] = [
-        .accentColor, Color(light: 0xF97316, dark: 0xFB923C), Color(light: 0x8B5CF6, dark: 0xA78BFA),
+        .accentColor, Color(light: 0xC2410C, dark: 0xFB923C), Color(light: 0x8B5CF6, dark: 0xA78BFA),
         Color(light: 0x0EA5A4, dark: 0x2DD4BF), Color(light: 0xE11D74, dark: 0xF472B6),
     ]
 
-    static let radius: CGFloat = 14
+    static let radius: CGFloat = 18
     static let smallRadius: CGFloat = 10
     static let minTouch: CGFloat = 44
     static let gutter: CGFloat = 16

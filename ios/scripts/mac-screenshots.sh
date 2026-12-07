@@ -54,16 +54,16 @@ shoot() { # name screen wait [args]
   capture "$name"
   stop
 }
-shoot 01-overview overview 8
-shoot 02-app-keywords app-keywords 8
-shoot 02b-app-rankings app-rankings 10
-shoot 02c-app-rankings-72h app-rankings 10 -chartRange 72h
-shoot 03-keyword-detail keyword 14
-shoot 04-app-metadata app-metadata 8
-shoot 05-app-competitors app-competitors 8
-shoot 06-app-reviews app-reviews 10
-shoot 07-keywords keywords 8
-shoot 08-research-result research-result 16 -research "habit tracker"
-shoot 09-charts charts 10 -chartKind grossing -chartCategory 6018
-shoot 10-settings settings 6
+shoot 01-today today 8
+shoot 02-app app 10
+shoot 02b-app-month app 10 -chartRange 30d
+shoot 03-searches searches 8
+shoot 04-search-detail keyword 14
+shoot 05-explore explore 10
+shoot 06-explore-grossing-books explore 10 -chartKind grossing -chartCategory 6018
+shoot 07-search-term research-result 16 -research "habit tracker"
+shoot 08-full-history app-rankings 10 -chartRange 72h
+shoot 09-title-description app-metadata 8
+shoot 10-competitors app-competitors 8
+shoot 11-reviews app-reviews 10
 ls -la "$OUT"

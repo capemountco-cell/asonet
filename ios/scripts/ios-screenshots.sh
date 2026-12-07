@@ -57,27 +57,25 @@ shoot() { # name screen wait [extra args...]
 
 tour() { # prefix
   local p=$1
-  shoot "${p}01-overview" overview 6
-  shoot "${p}02-app-keywords" app-keywords 6
-  shoot "${p}02b-app-rankings" app-rankings 8
-  shoot "${p}02c-app-rankings-7d" app-rankings 8 -chartRange 7d
-  shoot "${p}03-keyword-detail" keyword 12
-  shoot "${p}04-app-metadata" app-metadata 6
-  shoot "${p}05-app-competitors" app-competitors 6
-  shoot "${p}06-app-reviews" app-reviews 8
-  shoot "${p}07-keywords" keywords 5
-  shoot "${p}08-research" research 5
-  shoot "${p}09-research-result" research-result 14 -research "habit tracker"
-  shoot "${p}10-charts-grossing-books" charts 8 -chartKind grossing -chartCategory 6018
-  shoot "${p}11-apps" apps 5
+  shoot "${p}01-today" today 8
+  shoot "${p}02-app" app 8
+  shoot "${p}02b-app-week" app 8 -chartRange 7d
+  shoot "${p}03-searches" searches 6
+  shoot "${p}04-search-detail" keyword 12
+  shoot "${p}05-explore" explore 8
+  shoot "${p}06-explore-grossing-books" explore 8 -chartKind grossing -chartCategory 6018
+  shoot "${p}07-search-term" research-result 14 -research "habit tracker"
+  shoot "${p}08-full-history" app-rankings 8
+  shoot "${p}09-title-description" app-metadata 6
+  shoot "${p}10-competitors" app-competitors 6
+  shoot "${p}11-reviews" app-reviews 8
   shoot "${p}12-settings" settings 5
 }
 
 tour ""
 xcrun simctl ui "$UDID" appearance dark || true
-shoot "dark-01-overview" overview 6
-shoot "dark-02-app-keywords" app-keywords 6
-shoot "dark-02b-app-rankings" app-rankings 8
-shoot "dark-03-keyword-detail" keyword 12
-shoot "dark-10-charts" charts 8 -chartKind free
+shoot "dark-01-today" today 8
+shoot "dark-02-app" app 8
+shoot "dark-03-searches" searches 6
+shoot "dark-05-explore" explore 8
 ls -la "$OUT"

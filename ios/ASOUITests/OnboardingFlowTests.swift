@@ -18,16 +18,17 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertTrue(skip.waitForExistence(timeout: 5))
         skip.tap()
 
-        XCTAssertTrue(app.buttons["emptyTrackApp"].waitForExistence(timeout: 10), "Overview shows the empty state")
-        attach(app, "overview-empty")
+        XCTAssertTrue(app.buttons["emptyTrackApp"].waitForExistence(timeout: 10), "Today shows the empty state")
+        attach(app, "today-empty")
 
-        for tab in ["Apps", "Keywords", "Research", "Charts"] {
+        for tab in ["Explore", "Settings", "Today"] {
             let button = app.tabBars.buttons[tab]
             XCTAssertTrue(button.waitForExistence(timeout: 5), "\(tab) tab exists")
             button.tap()
             XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5), "\(tab) screen opened")
         }
-        XCTAssertTrue(app.textFields["researchField"].exists || app.tabBars.buttons["Research"].exists)
+        app.tabBars.buttons["Explore"].tap()
+        XCTAssertTrue(app.textFields["exploreSearch"].waitForExistence(timeout: 5), "Explore has a labelled search field")
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

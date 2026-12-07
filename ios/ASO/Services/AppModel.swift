@@ -16,40 +16,56 @@ final class AppModel {
 
     /// Top-level destinations: iPhone tabs and Mac sidebar rows.
     enum Section: String, Hashable, CaseIterable, Identifiable {
-        case overview, apps, keywords, research, charts
+        case today, explore, settings
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .overview: return "Overview"
-            case .apps: return "Apps"
-            case .keywords: return "Keywords"
-            case .research: return "Research"
-            case .charts: return "Top Charts"
+            case .today: return "Today"
+            case .explore: return "Explore"
+            case .settings: return "Settings"
             }
         }
         var systemImage: String {
             switch self {
-            case .overview: return "square.grid.2x2"
-            case .apps: return "app.badge"
-            case .keywords: return "list.number"
-            case .research: return "magnifyingglass"
-            case .charts: return "chart.bar.xaxis"
+            case .today: return "sun.max"
+            case .explore: return "magnifyingglass"
+            case .settings: return "gearshape"
             }
         }
     }
 
-    /// Tabs inside an app's detail page.
+    /// Extra pages reachable from an app's screen.
     enum AppTab: String, Hashable, CaseIterable, Identifiable {
         case keywords, rankings, metadata, competitors, reviews, listing
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .keywords: return "Keywords"
-            case .rankings: return "Chart ranks"
-            case .metadata: return "Metadata"
+            case .keywords: return "Searches"
+            case .rankings: return "Full chart history"
+            case .metadata: return "Title & description"
             case .competitors: return "Competitors"
             case .reviews: return "Reviews"
-            case .listing: return "Listing"
+            case .listing: return "Store listing"
+            }
+        }
+        var systemImage: String {
+            switch self {
+            case .keywords: return "magnifyingglass"
+            case .rankings: return "chart.xyaxis.line"
+            case .metadata: return "text.cursor"
+            case .competitors: return "person.2"
+            case .reviews: return "star.bubble"
+            case .listing: return "photo.on.rectangle"
+            }
+        }
+        var subtitle: String {
+            switch self {
+            case .keywords: return "Words people search to find this app"
+            case .rankings: return "Hour by hour, day by day, up to a year"
+            case .metadata: return "Draft better words for the App Store"
+            case .competitors: return "Apps you compete with for searches"
+            case .reviews: return "What people are saying"
+            case .listing: return "Screenshots and details as Apple shows them"
             }
         }
     }
@@ -57,6 +73,8 @@ final class AppModel {
     /// Pushed destinations inside a section's navigation stack.
     enum Route: Hashable {
         case app(PersistentIdentifier)
+        case searches(PersistentIdentifier)
+        case appTab(PersistentIdentifier, AppTab)
         case keyword(PersistentIdentifier)
         case research(String)
     }
@@ -64,12 +82,10 @@ final class AppModel {
     let context: ModelContext
     let client: AppStoreClient
 
-    var section: Section = .overview
+    var section: Section = .today
     /// Mac sidebar can also select a tracked app directly.
     var sidebarApp: PersistentIdentifier?
     var paths: [Section: [Route]] = [:]
-    /// Tab to open next time an app page appears (deep links, "Optimize" shortcuts).
-    var pendingAppTab: AppTab?
     var showSettings = false
     var chartKind: ChartKind = .topFree
     /// Country override for Research and Charts ("" = default country).
@@ -143,15 +159,29 @@ final class AppModel {
         paths[target, default: []].append(route)
     }
 
+    /// Opens an app's screen in Today (and, optionally, one of its extra pages on top).
     func openApp(_ app: TrackedApp, tab: AppTab? = nil) {
-        pendingAppTab = tab
-        if DS.isMac {
-            paths[.apps] = []
-            section = .apps
-            sidebarApp = app.persistentModelID
-        } else {
-            open(.app(app.persistentModelID), in: .apps)
+        let id = app.persistentModelID
+        var extra: [Route] = []
+        switch tab {
+        case nil: break
+        case .keywords?: extra = [.searches(id)]
+        case let t?: extra = [.appTab(id, t)]
         }
+        section = .today
+        if DS.isMac {
+            sidebarApp = id
+            paths[.today] = extra
+        } else {
+            sidebarApp = nil
+            paths[.today] = [.app(id)] + extra
+        }
+    }
+
+    /// Leaves an app's screen (after it stops being tracked).
+    func closeApp() {
+        sidebarApp = nil
+        paths[.today] = []
     }
 
     func trackedApp(_ id: PersistentIdentifier) -> TrackedApp? { apps().first { $0.persistentModelID == id } }
@@ -227,9 +257,9 @@ final class AppModel {
         chartKind = kind
         chartCategory = categoryId.flatMap { id in AppCategory.all.first { $0.id == id } }
         marketCountry = country == defaultCountry ? "" : country
-        section = .charts
+        section = .explore
         sidebarApp = nil
-        paths[.charts] = []
+        paths[.explore] = []
     }
 
     // MARK: Apps
