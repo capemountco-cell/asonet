@@ -12,6 +12,7 @@ struct AppDetailView: View {
     @State private var confirmDelete = false
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
@@ -29,6 +30,19 @@ struct AppDetailView: View {
             .padding(DS.gutter)
             .frame(maxWidth: 1100)
             .frame(maxWidth: .infinity)
+        }
+        .onAppear {
+            if let pending = model.pendingAppTab {
+                tab = pending
+                model.pendingAppTab = nil
+                if pending == .rankings {
+                    // Land on the graph rather than the header.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        withAnimation { proxy.scrollTo(ChartRanksSection.graphAnchor, anchor: .top) }
+                    }
+                }
+            }
+        }
         }
         .canvasBackground()
         .navigationTitle(app.name)
@@ -58,9 +72,6 @@ struct AppDetailView: View {
                 model.deleteApp(app)
             }
         } message: { Text("Its keywords and rank history are deleted.") }
-        .onAppear {
-            if let pending = model.pendingAppTab { tab = pending; model.pendingAppTab = nil }
-        }
     }
 
     private var header: some View {

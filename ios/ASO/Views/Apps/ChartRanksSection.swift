@@ -5,6 +5,7 @@ import ASOKit
 /// Top-chart rank history for one app: hourly / daily / weekly movement in the
 /// overall chart and in the app's own category.
 struct ChartRanksSection: View {
+    static let graphAnchor = "chart-ranks-controls"
     @Environment(AppModel.self) private var model
     let app: TrackedApp
 
@@ -18,7 +19,7 @@ struct ChartRanksSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            controls
+            controls.id(Self.graphAnchor)
             if let error, history == nil {
                 ErrorNote(message: error) { Task { await load() } }
             }
