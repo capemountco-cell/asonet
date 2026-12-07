@@ -30,10 +30,10 @@ final class ScreenshotTests: XCTestCase {
         let search = app.textFields["appSearchField"]
         XCTAssertTrue(search.waitForExistence(timeout: 10), "Add app step")
         search.tap()
-        search.typeText("Duolingo")
+        search.typeText("Duolingo\n") // Return submits and dismisses the keyboard
         let track = app.buttons["Track"].firstMatch
         XCTAssertTrue(track.waitForExistence(timeout: 60), "Search results")
-        dismissKeyboard()
+        sleep(2)
         shot("onboarding-add-app")
         track.tap()
 
@@ -97,9 +97,7 @@ final class ScreenshotTests: XCTestCase {
         field.tap()
         field.typeText("habit tr")
         sleep(3)
-        dismissKeyboard()
-        shot("research-suggestions")
-        field.tap()
+        shot("research-suggestions") // keyboard stays up, as a user would see it
         field.typeText("acker\n")
         let ring = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'out of 100'")).firstMatch
         _ = ring.waitForExistence(timeout: 90)
@@ -148,15 +146,6 @@ final class ScreenshotTests: XCTestCase {
     }
 
     // MARK: Helpers
-
-    private func dismissKeyboard() {
-        if app.keyboards.count > 0 {
-            app.swipeDown(velocity: .slow)
-            if app.keyboards.count > 0, app.keyboards.buttons["Return"].exists == false {
-                app.toolbars.buttons.firstMatch.tap()
-            }
-        }
-    }
 
     private func shot(_ name: String) {
         index += 1
