@@ -2,9 +2,13 @@
 // Deployed to the Supabase project as the `aso-charts` edge function (verify_jwt off).
 //
 // Apple only publishes the *current* top charts, so history has to be sampled.
-// A pg_cron job calls `collect` every hour; it fetches the overall and category
-// charts (free, paid, grossing; top 200) for every watched app's storefront and
-// records where each watched app appears.
+// A pg_cron job calls `collect` every hour. For each storefront in
+// aso_chart_countries it saves the FULL top 200 of every chart (free, paid,
+// grossing) overall and in every category, as compact snapshots; that way any app
+// added later already has history from the day recording began (copied in by
+// aso_chart_backfill). Watched apps' positions are also written to
+// aso_chart_ranks, including storefronts that aren't fully recorded.
+// Snapshots are kept hourly for 8 days, then one per day (aso_chart_prune).
 //
 // Actions (POST JSON):
 //   watch   { apps: [{ appId, country, genreId }] }  start sampling (and sample now)
@@ -35,6 +39,10 @@ const RANGES: Record<string, { bucket: string; ms: number }> = {
   week: { bucket: "week", ms: 26 * 7 * D },
 };
 const MIN_RESAMPLE_MS = 45 * 60_000;
+// Apple's top-level App Store categories (Games, Business, Education, ...).
+const GENRES = [6000, 6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013,
+  6014, 6015, 6016, 6017, 6018, 6020, 6021, 6023, 6024, 6026, 6027];
+const CONCURRENCY = 8;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -70,8 +78,26 @@ async function fetchChart(country: string, chart: Chart, genre: number): Promise
   return null;
 }
 
-/** Samples every chart for the given storefront/category pairs. */
-async function collect(db: SupabaseClient, pairs: Array<{ country: string; genre: number }>, force = false) {
+/** Runs async jobs with a fixed number in flight. */
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  });
+  await Promise.all(workers);
+}
+
+/** Storefronts recorded in full every hour. */
+async function fullCountries(db: SupabaseClient): Promise<string[]> {
+  const { data } = await db.from("aso_chart_countries").select("country").eq("enabled", true);
+  return (data ?? []).map((r) => r.country as string);
+}
+
+/**
+ * Samples charts. `pairs` are watched (storefront, category) pairs; `full` lists
+ * storefronts whose every category is recorded as a snapshot.
+ */
+async function collect(db: SupabaseClient, pairs: Array<{ country: string; genre: number }>, full: string[], force = false) {
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const { data: watched } = await db.from("aso_chart_watch").select("app_id, country").gte("last_requested", since);
   const appsByCountry = new Map<string, Set<number>>();
@@ -80,42 +106,48 @@ async function collect(db: SupabaseClient, pairs: Array<{ country: string; genre
     appsByCountry.get(w.country)!.add(Number(w.app_id));
   }
 
-  // Overall charts once per country, plus each category chart.
+  const fullSet = new Set(full);
   const scopes = new Map<string, { country: string; genre: number }>();
+  for (const country of full) {
+    scopes.set(`${country}:0`, { country, genre: 0 });
+    for (const genre of GENRES) scopes.set(`${country}:${genre}`, { country, genre });
+  }
   for (const p of pairs) {
     scopes.set(`${p.country}:0`, { country: p.country, genre: 0 });
     scopes.set(`${p.country}:${p.genre}`, p);
   }
 
   const now = new Date();
+  const stamp = now.toISOString();
   const recent = new Date(now.getTime() - MIN_RESAMPLE_MS).toISOString();
-  let fetched = 0, recorded = 0, failed = 0;
-  const jobs: Array<Promise<void>> = [];
-  for (const scope of scopes.values()) {
-    for (const chart of CHARTS) {
-      jobs.push((async () => {
-        if (!force) {
-          const { count } = await db.from("aso_chart_runs").select("id", { count: "exact", head: true })
-            .eq("country", scope.country).eq("genre_id", scope.genre).eq("chart", chart).gte("captured_at", recent);
-          if ((count ?? 0) > 0) return;
-        }
-        const ids = await fetchChart(scope.country, chart, scope.genre);
-        if (!ids) { failed++; return; }
-        fetched++;
-        const mine = appsByCountry.get(scope.country) ?? new Set<number>();
-        const rows = ids.flatMap((id, i) => mine.has(id)
-          ? [{ app_id: id, country: scope.country, chart, genre_id: scope.genre, rank: i + 1, captured_at: now.toISOString() }]
-          : []);
-        if (rows.length) {
-          const { error } = await db.from("aso_chart_ranks").insert(rows);
-          if (!error) recorded += rows.length;
-        }
-        await db.from("aso_chart_runs").insert({ country: scope.country, chart, genre_id: scope.genre, entries: ids.length, captured_at: now.toISOString() });
-      })());
+  let fetched = 0, recorded = 0, failed = 0, snapshots = 0;
+  const jobs = [...scopes.values()].flatMap((scope) => CHARTS.map((chart) => ({ ...scope, chart })));
+  await pool(jobs, CONCURRENCY, async (job) => {
+    if (!force) {
+      const { count } = await db.from("aso_chart_runs").select("id", { count: "exact", head: true })
+        .eq("country", job.country).eq("genre_id", job.genre).eq("chart", job.chart).gte("captured_at", recent);
+      if ((count ?? 0) > 0) return;
     }
-  }
-  await Promise.all(jobs);
-  return { scopes: scopes.size, fetched, recorded, failed };
+    const ids = await fetchChart(job.country, job.chart, job.genre);
+    if (!ids) { failed++; return; }
+    fetched++;
+    if (fullSet.has(job.country) && ids.length) {
+      const { error } = await db.from("aso_chart_snapshots").upsert(
+        { country: job.country, chart: job.chart, genre_id: job.genre, captured_at: stamp, app_ids: ids },
+        { onConflict: "country,chart,genre_id,captured_at", ignoreDuplicates: true });
+      if (!error) snapshots++;
+    }
+    const mine = appsByCountry.get(job.country) ?? new Set<number>();
+    const rows = ids.flatMap((id, i) => mine.has(id)
+      ? [{ app_id: id, country: job.country, chart: job.chart, genre_id: job.genre, rank: i + 1, captured_at: stamp }]
+      : []);
+    if (rows.length) {
+      const { error } = await db.from("aso_chart_ranks").insert(rows);
+      if (!error) recorded += rows.length;
+    }
+    await db.from("aso_chart_runs").insert({ country: job.country, chart: job.chart, genre_id: job.genre, entries: ids.length, captured_at: stamp });
+  });
+  return { scopes: scopes.size, fetched, snapshots, recorded, failed };
 }
 
 Deno.serve(async (req) => {
@@ -137,7 +169,7 @@ Deno.serve(async (req) => {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const { data: watched } = await db.from("aso_chart_watch").select("country, genre_id").gte("last_requested", since);
     const pairs = [...new Map((watched ?? []).map((w) => [`${w.country}:${w.genre_id}`, { country: w.country, genre: w.genre_id }])).values()];
-    return json(200, { ok: true, ...(await collect(db, pairs, true)) });
+    return json(200, { ok: true, ...(await collect(db, pairs, await fullCountries(db), true)) });
   }
 
   if (body.action === "watch") {
@@ -148,9 +180,15 @@ Deno.serve(async (req) => {
     if (!rows.length) return json(400, { ok: false, error: "No valid apps." });
     const { error } = await db.from("aso_chart_watch").upsert(rows, { onConflict: "app_id,country" });
     if (error) return json(500, { ok: false, error: "Could not save." });
+    // Copy in history recorded before this app was watched.
+    let backfilled = 0;
+    for (const r of rows) {
+      const { data: n } = await db.rpc("aso_chart_backfill", { p_app: r.app_id, p_country: r.country, p_genre: r.genre_id });
+      backfilled += Number(n ?? 0);
+    }
     const pairs = rows.map((r) => ({ country: r.country as string, genre: r.genre_id as number }));
-    const result = await collect(db, pairs);
-    return json(200, { ok: true, watching: rows.length, ...result });
+    const result = await collect(db, pairs, []);
+    return json(200, { ok: true, watching: rows.length, backfilled, ...result });
   }
 
   if (body.action === "history") {
@@ -166,6 +204,8 @@ Deno.serve(async (req) => {
     if (error) return json(500, { ok: false, error: "Could not read history." });
     const { data: watch } = await db.from("aso_chart_watch").select("genre_id, created_at").eq("app_id", appId).eq("country", country).maybeSingle();
     const genre = watch?.genre_id ?? (typeof body.genreId === "number" ? body.genreId : null);
+    const { data: recordedSince } = await db.from("aso_chart_snapshots").select("captured_at")
+      .eq("country", country).order("captured_at", { ascending: true }).limit(1);
     // Sampling times for this storefront, so clients can show "not in top 200" honestly.
     const { data: runs } = await db.from("aso_chart_runs").select("captured_at, genre_id")
       .eq("country", country).eq("chart", chart).in("genre_id", genre ? [0, genre] : [0]).gte("captured_at", since)
@@ -175,7 +215,8 @@ Deno.serve(async (req) => {
       range,
       bucket: r.bucket,
       genreId: genre,
-      watchingSince: watch?.created_at ?? null,
+      // History reaches back to whichever came first: watching this app, or recording its storefront in full.
+      watchingSince: [watch?.created_at, recordedSince?.[0]?.captured_at].filter(Boolean).sort()[0] ?? null,
       lastSampledAt: runs?.[0]?.captured_at ?? null,
       points: (data ?? []).map((p: Record<string, unknown>) => ({
         t: p.bucket, genreId: p.genre_id, best: p.best, average: Number(p.average), latest: p.latest, samples: p.samples,
