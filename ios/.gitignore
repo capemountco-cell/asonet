@@ -1,0 +1,12 @@
+build/
+dist/
+Payload/
+*.xcodeproj
+Support/
+ASOKit/.build/
+ASOKit/.swiftpm/
+*.ipa
+build-test.log
+screenshots/
+build-ui.log
+dmg-root/
