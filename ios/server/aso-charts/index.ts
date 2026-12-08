@@ -2,21 +2,30 @@
 // Deployed to the Supabase project as the `aso-charts` edge function (verify_jwt off).
 //
 // Apple only publishes the *current* top charts, so history has to be sampled. Every storefront
-// with an App Store (aso_chart_countries, 174 of them) is sampled once an hour: pg_cron calls
-// aso_chart_tick() every 15 seconds, which starts `collect` for the next storefront that's due.
-// Each pass reads all 78 charts (free, paid, grossing; overall and in 25 categories; Apple returns
-// up to 100 apps each) and stores them as one gzip-packed frame in aso_chart_frames, but only when
-// something changed (Apple refreshes roughly every 3 hours). See frames.ts for the packing.
+// with an App Store (aso_chart_countries, 174 of them) is sampled once an hour. The downloading
+// happens in the database: pg_cron runs aso_chart_tick() every 20 seconds, which reads a few feeds
+// (aso_chart_state.feeds_per_tick) for the storefront whose pass is under way (aso_chart_pass),
+// so Apple sees a steady, modest request rate from one address. A pass reads the three overall
+// charts (free, paid, grossing; up to 100 apps each), watched apps' categories, and once a day
+// (aso_chart_state.full_every_hours) all 25 categories: 78 charts. If Apple turns a request away
+// the tick pauses (aso_chart_state.cooldown_until). When a pass is done the tick sends the app ids
+// to `ingest`, which stores them as one gzip-packed frame in aso_chart_frames, only when something
+// changed (Apple refreshes roughly every 3 hours); `complete` marks frames whose category charts
+// were all read in that pass. See frames.ts for the packing.
 // So any app tracked later already has history from the day recording began: `watch` copies it
 // into aso_chart_ranks. Watched apps' positions are also written to aso_chart_ranks every hour.
-// Frames are kept as they come for 8 days, then one a day, then one a week after 90 days (aso_chart_prune).
+// Frames are kept as they come for 8 days, then one a day (the day's first complete keyframe when there
+// is one), then one a week after 90 days (aso_chart_prune).
 //
 // Actions (POST JSON):
 //   watch   { apps: [{ appId, country, genreId }] }  start tracking (copies history, samples now)
 //   history { appId, country, chart, range, genreId? }
 //           range: "24h" | "48h" | "72h" | "7d" (hourly points), "30d" | "90d" (daily),
 //                  "1y" (weekly); legacy "hour" | "day" | "week" still accepted
-//   collect { country } (header x-aso-cron: <token>)  sample one storefront now
+//   ingest  { country, categories, results: { "topfree:0": [appId...] | null, ... }, apple? }
+//           (header x-aso-cron: <token>)  store a pass that aso_chart_tick read
+//   collect { country, background? } (header x-aso-cron: <token>)  sample one storefront from here;
+//           with background: true it answers at once and saves the outcome in aso_chart_countries.last_result
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import {
   appIdsFromFeed, type Chart, CHARTS, decode, encodeDelta, encodeKeyframe, type Frame, fromHex, GENRES, pack, ranksFrom, sameFrame,
@@ -43,7 +52,9 @@ const RANGES: Record<string, { bucket: string; ms: number }> = {
 };
 const HOURLY_WINDOW = 8 * D;
 const MIN_RESAMPLE_MS = 45 * 60_000;
-const CONCURRENCY = 6;
+const CONCURRENCY = 3;
+// Refusals from Apple (403/429) that end a pass and pause the scheduler.
+const REFUSALS_TO_STOP = 4;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -58,17 +69,29 @@ const validGenre = (g: unknown): g is number => Number.isInteger(g) && (g as num
 const validApp = (a: unknown): a is number => Number.isInteger(a) && (a as number) > 0 && (a as number) < 1e11;
 const key = (chart: string, genre: number) => `${chart}:${genre}`;
 
+type Pass = { seen: Record<string, number>; refused: number; stopped: boolean };
+
 /** App ids in chart order, or null when Apple's feed couldn't be read. */
-async function fetchChart(country: string, chart: Chart, genre: number): Promise<number[] | null> {
+async function fetchChart(country: string, chart: Chart, genre: number, pass: Pass): Promise<number[] | null> {
   const g = genre ? `/genre=${genre}` : "";
   const url = `https://itunes.apple.com/${country}/rss/${FEED[chart]}/limit=200${g}/json`;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2 && !pass.stopped; attempt++) {
+    let status = "error";
     try {
-      const res = await fetch(url, { headers: { "User-Agent": "ASO chart sampler" } });
+      const res = await fetch(url, { headers: { "User-Agent": "ASO chart sampler" }, signal: AbortSignal.timeout(8_000) });
+      status = String(res.status);
       if (res.ok) return appIdsFromFeed(await res.text());
-      if (res.status !== 403 && res.status !== 429 && res.status < 500) return null;
-    } catch (_) { /* retry */ }
-    await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      await res.body?.cancel();
+    } catch (e) {
+      status = e instanceof DOMException && e.name === "TimeoutError" ? "timeout" : "error";
+    }
+    pass.seen[status] = (pass.seen[status] ?? 0) + 1;
+    if (status === "403" || status === "429") {
+      if (++pass.refused >= REFUSALS_TO_STOP) pass.stopped = true;
+    } else if (!["timeout", "error"].includes(status) && !status.startsWith("5")) {
+      return null;
+    }
+    if (attempt === 0 && !pass.stopped) await new Promise((r) => setTimeout(r, 3000));
   }
   return null;
 }
@@ -82,7 +105,7 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
   await Promise.all(workers);
 }
 
-type FrameRow = { id: number; captured_at: string; base_id: number | null; data: string };
+type FrameRow = { id: number; captured_at: string; base_id: number | null; data: string; complete?: boolean };
 
 /** Decodes frames to dictionary keys; `rows` may hold keyframes and deltas in any order. */
 async function decodeRows(db: SupabaseClient, rows: FrameRow[]): Promise<Map<number, Frame>> {
@@ -110,7 +133,7 @@ async function decodeRows(db: SupabaseClient, rows: FrameRow[]): Promise<Map<num
 }
 
 /** Stores one storefront's charts if they changed. `charts` is in SCOPES order; null = couldn't read. */
-export async function saveFrame(db: SupabaseClient, country: string, at: Date, charts: Array<number[] | null>) {
+export async function saveFrame(db: SupabaseClient, country: string, at: Date, charts: Array<number[] | null>, complete: boolean) {
   if (charts.every((c) => c === null)) return { stored: false, reason: "nothing read" };
   const { data: latestRows } = await db.from("aso_chart_frames").select("id, captured_at, base_id, data")
     .eq("country", country).lte("captured_at", at.toISOString()).order("captured_at", { ascending: false }).limit(1);
@@ -126,23 +149,33 @@ export async function saveFrame(db: SupabaseClient, country: string, at: Date, c
   const frame: Frame = charts.map((c, s) => (c ? c.map((id) => keyOf.get(id)!) : prev?.[s] ?? []));
   const apps = ids.length;
 
-  await db.from("aso_chart_countries").update({ last_sampled_at: at.toISOString() }).eq("country", country);
-  if (prev && sameFrame(frame, prev)) return { stored: false, reason: "unchanged", apps };
+  await db.from("aso_chart_countries")
+    .update(complete ? { last_sampled_at: at.toISOString(), last_full_at: at.toISOString() } : { last_sampled_at: at.toISOString() })
+    .eq("country", country);
 
-  // Later frames on the same UTC day are stored against that day's keyframe.
+  // Later frames on the same UTC day are stored against that day's keyframe, except the day's first
+  // complete one: it's a keyframe too (even if nothing changed), so it can be kept on its own once
+  // deltas are pruned.
   const dayStart = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+  let firstCompleteToday = false;
+  if (complete) {
+    const { count } = await db.from("aso_chart_frames").select("id", { count: "exact", head: true })
+      .eq("country", country).eq("complete", true).is("base_id", null).gte("captured_at", new Date(dayStart).toISOString());
+    firstCompleteToday = (count ?? 0) === 0;
+  }
+  if (prev && !firstCompleteToday && sameFrame(frame, prev)) return { stored: false, reason: "unchanged", apps };
   let baseId: number | null = null, base: Frame | null = null;
-  if (latest && Date.parse(latest.captured_at) >= dayStart) {
+  if (latest && !firstCompleteToday && Date.parse(latest.captured_at) >= dayStart) {
     baseId = latest.base_id ?? latest.id;
     base = decoded.get(baseId) ?? null;
     if (!base) baseId = null;
   }
   const bytes = await pack(base ? encodeDelta(frame, base) : encodeKeyframe(frame));
   const { error: insertError } = await db.from("aso_chart_frames").upsert(
-    { country, captured_at: at.toISOString(), base_id: baseId, apps, data: toHex(bytes) },
+    { country, captured_at: at.toISOString(), base_id: baseId, apps, complete, data: toHex(bytes) },
     { onConflict: "country,captured_at", ignoreDuplicates: true });
   if (insertError) return { stored: false, reason: "insert", apps };
-  return { stored: true, kind: base ? "delta" : "keyframe", bytes: bytes.length, apps };
+  return { stored: true, kind: base ? "delta" : "keyframe", complete, bytes: bytes.length, apps };
 }
 
 /** Watched apps (tracked in the last 30 days) in one storefront. */
@@ -152,22 +185,38 @@ async function watchedIn(db: SupabaseClient, country: string) {
   return (data ?? []) as Array<{ app_id: number; genre_id: number }>;
 }
 
+type Job = { chart: Chart; genre: number };
+
 /**
- * Samples one storefront: all 78 charts when it's recorded in full (otherwise only the ones its
- * watched apps are in), plus sub-categories watched apps are in, and writes watched apps' ranks.
+ * Samples one storefront from here (used by `watch` and manual `collect`). Recorded storefronts get
+ * the three overall charts, or all 78 when `categories` is set; watched apps' categories
+ * (sub-categories included) are read every pass. The hourly sampling of every storefront happens in
+ * the database instead (aso_chart_tick, which sends what it read to `ingest`).
  */
-async function collectCountry(db: SupabaseClient, country: string, full: boolean) {
+async function collectCountry(db: SupabaseClient, country: string, full: boolean, categories: boolean) {
   const watched = await watchedIn(db, country);
-  const mine = new Set(watched.map((w) => Number(w.app_id)));
   const genres = new Set(watched.map((w) => w.genre_id));
   const extra = [...genres].filter((g) => !GENRES.includes(g)).flatMap((genre) => CHARTS.map((chart) => ({ chart, genre })));
-  const main = full ? SCOPES : watched.length ? SCOPES.filter((s) => s.genre === 0 || genres.has(s.genre)) : [];
-  const jobs = [...main, ...extra];
+  const main = SCOPES.filter((s) => (full && categories) || s.genre === 0 || genres.has(s.genre));
+  const jobs: Job[] = full || watched.length ? [...main, ...extra] : [];
   const results = new Map<string, number[] | null>();
+  const pass: Pass = { seen: {}, refused: 0, stopped: false };
   await pool(jobs, CONCURRENCY, async (job) => {
-    results.set(key(job.chart, job.genre), await fetchChart(country, job.chart, job.genre));
+    results.set(key(job.chart, job.genre), pass.stopped ? null : await fetchChart(country, job.chart, job.genre, pass));
   });
+  return { ...(await record(db, country, full, categories, jobs, results, watched)), stopped: pass.stopped, apple: pass.seen };
+}
 
+/**
+ * Stores one pass over a storefront: watched apps' ranks into aso_chart_ranks, charts outside the
+ * frames into aso_chart_runs, and (for recorded storefronts) the frame.
+ */
+async function record(
+  db: SupabaseClient, country: string, full: boolean, categories: boolean, jobs: Job[], results: Map<string, number[] | null>,
+  watched?: Array<{ app_id: number; genre_id: number }>,
+) {
+  const mine = new Set((watched ?? await watchedIn(db, country)).map((w) => Number(w.app_id)));
+  const extra = jobs.filter((j) => !GENRES.includes(j.genre) && j.genre !== 0);
   const at = new Date();
   const stamp = at.toISOString();
   const rows: Array<Record<string, unknown>> = [];
@@ -183,13 +232,36 @@ async function collectCountry(db: SupabaseClient, country: string, full: boolean
   if (runs.length) await db.from("aso_chart_runs").insert(runs);
 
   const read = jobs.filter((j) => results.get(key(j.chart, j.genre))).length;
-  const frame = full ? await saveFrame(db, country, at, SCOPES.map((s) => results.get(key(s.chart, s.genre)) ?? null)) : null;
-  return { country, charts: jobs.length, read, failed: jobs.length - read, recorded: rows.length, frame };
+  let frame = null;
+  if (full) {
+    const charts = SCOPES.map((s) => results.get(key(s.chart, s.genre)) ?? null);
+    // Complete when every category chart was read in this pass.
+    const complete = categories && SCOPES.every((s, i) => s.genre === 0 || charts[i] !== null);
+    frame = await saveFrame(db, country, at, charts, complete);
+  }
+  return { country, categories, charts: jobs.length, read, failed: jobs.length - read, recorded: rows.length, frame };
+}
+
+/** `ingest` results: { "topfree:0": [ids...] | null, ... } as aso_chart_tick sends them. */
+function parseResults(raw: unknown): { jobs: Job[]; results: Map<string, number[] | null> } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const jobs: Job[] = [];
+  const results = new Map<string, number[] | null>();
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const m = /^(topfree|toppaid|topgrossing):(\d+)$/.exec(k);
+    if (!m) return null;
+    const genre = Number(m[2]);
+    if (genre !== 0 && !validGenre(genre)) return null;
+    if (v !== null && !(Array.isArray(v) && v.length <= 200 && v.every(validApp))) return null;
+    jobs.push({ chart: m[1] as Chart, genre });
+    results.set(k, v as number[] | null);
+  }
+  return jobs.length ? { jobs, results } : null;
 }
 
 /** Copies an app's recorded history out of the frames into aso_chart_ranks. */
-async function backfill(db: SupabaseClient, app: number, country: string, genre: number, lastSampled: string | null) {
-  const { data } = await db.from("aso_chart_frames").select("id, captured_at, base_id, data")
+async function backfill(db: SupabaseClient, app: number, country: string, genre: number, store: Storefront | undefined) {
+  const { data } = await db.from("aso_chart_frames").select("id, captured_at, base_id, data, complete")
     .eq("country", country).order("captured_at", { ascending: true }).limit(1000);
   const rows = (data ?? []) as FrameRow[];
   if (!rows.length) return 0;
@@ -197,11 +269,17 @@ async function backfill(db: SupabaseClient, app: number, country: string, genre:
   const appKey = Array.isArray(keys) ? keys[0] : null;
   if (!appKey) return 0;
   const decoded = await decodeRows(db, rows);
-  const frames = rows.filter((r) => decoded.has(r.id)).map((r) => ({ at: Date.parse(r.captured_at), ids: decoded.get(r.id)! }));
+  const frames = rows.filter((r) => decoded.has(r.id)).map((r) => ({ at: Date.parse(r.captured_at), ids: decoded.get(r.id)!, complete: r.complete !== false }));
+  if (!frames.length) return 0;
   const now = Date.now();
-  // The last frame holds until the storefront's latest sample (frames are only stored on change).
-  const until = Math.min(now, (lastSampled ? Date.parse(lastSampled) : frames[frames.length - 1].at) + H);
-  const found = ranksFrom(frames, appKey, [0, genre], now - HOURLY_WINDOW, until);
+  // The last frame holds until the storefront's latest sample (frames are only stored on change);
+  // category charts only come from complete frames and hold until the latest complete pass.
+  const holds = (t: string | null | undefined, fallback: number) => Math.min(now, (t ? Date.parse(t) : fallback) + H);
+  const complete = frames.filter((f) => f.complete);
+  const found = [
+    ...ranksFrom(frames, appKey, [0], now - HOURLY_WINDOW, holds(store?.last_sampled_at, frames[frames.length - 1].at)),
+    ...(complete.length ? ranksFrom(complete, appKey, [genre], now - HOURLY_WINDOW, holds(store?.last_full_at, complete[complete.length - 1].at)) : []),
+  ].sort((a, b) => a.captured_at.localeCompare(b.captured_at));
   if (!found.length) return 0;
   const { data: have } = await db.from("aso_chart_ranks").select("chart, genre_id, captured_at")
     .eq("app_id", app).eq("country", country).gte("captured_at", found[0].captured_at).limit(20000);
@@ -212,9 +290,17 @@ async function backfill(db: SupabaseClient, app: number, country: string, genre:
   return insert.length;
 }
 
-async function enabledCountries(db: SupabaseClient): Promise<Map<string, string | null>> {
-  const { data } = await db.from("aso_chart_countries").select("country, last_sampled_at").eq("enabled", true);
-  return new Map((data ?? []).map((r) => [r.country as string, r.last_sampled_at as string | null]));
+type Storefront = { country: string; last_sampled_at: string | null; last_full_at: string | null };
+
+async function enabledCountries(db: SupabaseClient): Promise<Map<string, Storefront>> {
+  const { data } = await db.from("aso_chart_countries").select("country, last_sampled_at, last_full_at").eq("enabled", true);
+  return new Map(((data ?? []) as Storefront[]).map((r) => [r.country, r]));
+}
+
+/** Hours between category passes, from aso_chart_state (default 6). */
+async function fullEveryHours(db: SupabaseClient): Promise<number> {
+  const { data } = await db.from("aso_chart_state").select("full_every_hours").eq("id", 1).maybeSingle();
+  return Number(data?.full_every_hours ?? 6);
 }
 
 Deno.serve(async (req) => {
@@ -234,8 +320,38 @@ Deno.serve(async (req) => {
     const { data: cfg } = await db.from("aso_cron_config").select("token").eq("id", 1).single();
     if (!cfg || req.headers.get("x-aso-cron") !== cfg.token) return json(403, { ok: false, error: "Forbidden." });
     if (!validCountry(body.country)) return json(400, { ok: false, error: "Give a two-letter country." });
-    const full = (await enabledCountries(db)).has(body.country);
-    return json(200, { ok: true, ...(await collectCountry(db, body.country, full)) });
+    const country = body.country;
+    const store = (await enabledCountries(db)).get(country);
+    const every = await fullEveryHours(db);
+    const categories = body.categories === true ||
+      (store !== undefined && (!store.last_full_at || Date.now() - Date.parse(store.last_full_at) > every * H - 5 * 60_000));
+    const run = async () => {
+      const result = await collectCountry(db, country, store !== undefined, categories).catch((e) => ({ country, error: String(e) }));
+      await db.from("aso_chart_countries").update({ last_result: { ...result, at: new Date().toISOString() } }).eq("country", country);
+      return result;
+    };
+    // The scheduler sends "background": answer at once so pg_net (shared with other jobs) isn't held up.
+    if (body.background === true) {
+      // @ts-ignore EdgeRuntime is provided by Supabase's runtime.
+      EdgeRuntime.waitUntil(run());
+      return json(202, { ok: true, country, started: true });
+    }
+    return json(200, { ok: true, ...(await run()) });
+  }
+
+  if (body.action === "ingest") {
+    const { data: cfg } = await db.from("aso_cron_config").select("token").eq("id", 1).single();
+    if (!cfg || req.headers.get("x-aso-cron") !== cfg.token) return json(403, { ok: false, error: "Forbidden." });
+    if (!validCountry(body.country)) return json(400, { ok: false, error: "Give a two-letter country." });
+    const parsed = parseResults(body.results);
+    if (!parsed) return json(400, { ok: false, error: "Invalid results." });
+    const country = body.country;
+    const store = (await enabledCountries(db)).get(country);
+    const result = await record(db, country, store !== undefined, body.categories === true, parsed.jobs, parsed.results)
+      .catch((e) => ({ country, error: String(e) }));
+    const apple = body.apple && typeof body.apple === "object" ? body.apple : undefined;
+    await db.from("aso_chart_countries").update({ last_result: { ...result, apple, at: new Date().toISOString() } }).eq("country", country);
+    return json(200, { ok: true, ...result });
   }
 
   if (body.action === "watch") {
@@ -252,14 +368,15 @@ Deno.serve(async (req) => {
     let backfilled = 0;
     const sampleNow = new Set<string>();
     for (const r of rows) {
-      const last = enabled.get(r.country) ?? null;
-      backfilled += await backfill(db, r.app_id, r.country, r.genre_id, last);
+      const store = enabled.get(r.country);
+      const last = store?.last_sampled_at ?? null;
+      backfilled += await backfill(db, r.app_id, r.country, r.genre_id, store);
       // A recorded storefront sampled in the last 45 minutes is already current.
       const fresh = last !== null && Date.now() - Date.parse(last) < MIN_RESAMPLE_MS;
       if (!fresh || !GENRES.includes(r.genre_id)) sampleNow.add(r.country);
     }
     const sampled = [];
-    for (const c of sampleNow) sampled.push(await collectCountry(db, c, false));
+    for (const c of sampleNow) sampled.push(await collectCountry(db, c, false, false));
     return json(200, { ok: true, watching: rows.length, backfilled, sampled });
   }
 
