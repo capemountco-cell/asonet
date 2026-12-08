@@ -21,6 +21,23 @@ export const scopeIndex = (chart: string, genre: number) =>
 
 export type Frame = number[][];
 
+/**
+ * App ids from an Apple RSS feed, in chart order. A feed is ~400 KB of JSON; scanning the text for
+ * each entry's id attribute (the one followed by im:bundleId, unlike a category's im:id) costs a
+ * fraction of the CPU of parsing it, which keeps a 78-chart pass inside the edge function's limits.
+ */
+export function appIdsFromFeed(text: string): number[] {
+  const ids: number[] = [];
+  for (const m of text.matchAll(/"im:id"\s*:\s*"(\d+)"\s*,\s*"im:bundleId"/g)) ids.push(Number(m[1]));
+  if (ids.length || !text.includes('"entry"')) return ids;
+  // Unexpected layout: fall back to parsing.
+  let entries = JSON.parse(text)?.feed?.entry ?? [];
+  if (!Array.isArray(entries)) entries = [entries];
+  return entries
+    .map((e: { id?: { attributes?: Record<string, string> } }) => Number(e?.id?.attributes?.["im:id"]))
+    .filter((n: number) => Number.isFinite(n) && n > 0);
+}
+
 const zig = (n: number) => (n >= 0 ? n * 2 : -n * 2 - 1);
 const unzig = (z: number) => (z % 2 === 0 ? z / 2 : -(z + 1) / 2);
 

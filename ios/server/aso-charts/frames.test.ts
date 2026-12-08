@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types --test ios/server/aso-charts/frames.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decode, encodeDelta, encodeKeyframe, type Frame, fromHex, pack, ranksFrom, sameFrame, SCOPES, scopeIndex, toHex, unpack } from "./frames.ts";
+import { appIdsFromFeed, decode, encodeDelta, encodeKeyframe, type Frame, fromHex, pack, ranksFrom, sameFrame, SCOPES, scopeIndex, toHex, unpack } from "./frames.ts";
 
 function sample(seed: number): Frame {
   let x = seed;
@@ -55,4 +55,17 @@ test("each frame stands for every hour until the next one", () => {
   assert.deepEqual(rows.filter((r) => r.genre_id === 6014).map((r) => r.rank), [2, 2, 2]);
   // Older than the hourly window: one point per frame.
   assert.equal(ranksFrom([{ at: t0, ids: a }], 42, [0], t0 + H, t0 + 5 * H).length, 1);
+});
+
+test("app ids come out of a feed in chart order, skipping category ids", () => {
+  const entry = (id: number) => ({
+    id: { label: `https://apps.apple.com/us/app/x/id${id}`, attributes: { "im:id": String(id), "im:bundleId": `com.x.${id}` } },
+    category: { attributes: { "im:id": "6014", term: "Games" } },
+  });
+  const feed = JSON.stringify({ feed: { entry: [entry(3), entry(1), entry(2)] } });
+  assert.deepEqual(appIdsFromFeed(feed), [3, 1, 2]);
+  // Apple's own spacing.
+  assert.deepEqual(appIdsFromFeed(feed.replaceAll('","im:bundleId"', '", "im:bundleId"')), [3, 1, 2]);
+  assert.deepEqual(appIdsFromFeed(JSON.stringify({ feed: { entry: { id: { attributes: { "im:id": "9" } } } } })), [9]);
+  assert.deepEqual(appIdsFromFeed(JSON.stringify({ feed: {} })), []);
 });

@@ -19,7 +19,7 @@
 //   collect { country } (header x-aso-cron: <token>)  sample one storefront now
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import {
-  type Chart, CHARTS, decode, encodeDelta, encodeKeyframe, type Frame, fromHex, GENRES, pack, ranksFrom, sameFrame,
+  appIdsFromFeed, type Chart, CHARTS, decode, encodeDelta, encodeKeyframe, type Frame, fromHex, GENRES, pack, ranksFrom, sameFrame,
   SCOPES, toHex, unpack,
 } from "./frames.ts";
 
@@ -65,14 +65,7 @@ async function fetchChart(country: string, chart: Chart, genre: number): Promise
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await fetch(url, { headers: { "User-Agent": "ASO chart sampler" } });
-      if (res.ok) {
-        const body = await res.json();
-        let entries = body?.feed?.entry ?? [];
-        if (!Array.isArray(entries)) entries = [entries];
-        return entries
-          .map((e: { id?: { attributes?: Record<string, string> } }) => Number(e?.id?.attributes?.["im:id"]))
-          .filter((n: number) => Number.isFinite(n) && n > 0);
-      }
+      if (res.ok) return appIdsFromFeed(await res.text());
       if (res.status !== 403 && res.status !== 429 && res.status < 500) return null;
     } catch (_) { /* retry */ }
     await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
