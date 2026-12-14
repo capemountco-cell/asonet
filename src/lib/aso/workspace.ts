@@ -1,0 +1,293 @@
+// The user's workspace: followed apps, their keywords and the apps they compare against. It is the
+// same JSON the iOS and Mac apps back up (WorkspaceBackup, version 1), kept in localStorage and
+// synced through the aso-sync function under a recovery code (ASO1-<deviceId>.<secret>), so the
+// web app and the phone can share one workspace.
+import { useSyncExternalStore } from "react";
+import { syncBackup, syncRestore } from "./server";
+
+export type Snapshot = { date: string; position?: number | null };
+export type Keyword = {
+  term: string;
+  addedAt: string;
+  volume?: number | null;
+  difficulty?: number | null;
+  opportunity?: number | null;
+  resultCount?: number | null;
+  competitorPositions: Record<string, number>;
+  snapshots: Snapshot[];
+};
+export type WorkspaceApp = {
+  appId: number;
+  country: string;
+  name: string;
+  developer: string;
+  iconURL?: string | null;
+  addedAt: string;
+  competitorIds: number[];
+  draftTitle: string;
+  draftSubtitle: string;
+  draftKeywords: string;
+  keywords: Keyword[];
+  /** Web only (ignored by the iOS decoder): Apple's primary genre, for category charts. */
+  genreId?: number | null;
+};
+export type Workspace = { version: 1; exportedAt: string; apps: WorkspaceApp[] };
+
+const KEY = "aso.workspace.v1";
+const DEVICE = "aso.device.v1";
+const EMPTY: Workspace = {
+  version: 1,
+  exportedAt: new Date(0).toISOString().replace(/\.\d+Z$/, "Z"),
+  apps: [],
+};
+
+/** Swift's .iso8601 date strategy takes no fractional seconds. */
+export const isoNow = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+
+// ---- recovery code ----
+
+export type Device = { deviceId: string; secret: string };
+const hex = (n: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+export const formatCode = (d: Device) => `ASO1-${d.deviceId}.${d.secret}`;
+export function parseCode(code: string): Device | null {
+  const m = /^ASO1-([A-Za-z0-9-]{16,64})\.([A-Za-z0-9]{24,128})$/.exec(code.trim());
+  return m && m[1] && m[2] ? { deviceId: m[1], secret: m[2] } : null;
+}
+
+// ---- store ----
+
+let state: Workspace = EMPTY;
+let loaded = false;
+const listeners = new Set<() => void>();
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+export type SyncState = {
+  status: "idle" | "saving" | "saved" | "error";
+  at?: string | undefined;
+  error?: string | undefined;
+};
+let sync: SyncState = { status: "idle" };
+
+function load() {
+  if (loaded || typeof window === "undefined") return;
+  loaded = true;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) state = normalize(JSON.parse(raw));
+  } catch {
+    state = EMPTY;
+  }
+}
+
+/** Fills fields an older or foreign backup may lack, so the iOS decoder accepts what we write back. */
+export function normalize(raw: unknown): Workspace {
+  const r = (raw ?? {}) as Partial<Workspace>;
+  const apps = (Array.isArray(r.apps) ? r.apps : [])
+    .filter((a) => a && Number.isInteger(a.appId))
+    .map((a) => ({
+      appId: a.appId,
+      country: typeof a.country === "string" ? a.country : "us",
+      name: a.name ?? "",
+      developer: a.developer ?? "",
+      iconURL: a.iconURL ?? null,
+      addedAt: a.addedAt ?? isoNow(),
+      competitorIds: Array.isArray(a.competitorIds) ? a.competitorIds.filter(Number.isInteger) : [],
+      draftTitle: a.draftTitle ?? "",
+      draftSubtitle: a.draftSubtitle ?? "",
+      draftKeywords: a.draftKeywords ?? "",
+      keywords: (Array.isArray(a.keywords) ? a.keywords : [])
+        .filter((k) => k && typeof k.term === "string")
+        .map((k) => ({
+          ...k,
+          addedAt: k.addedAt ?? isoNow(),
+          competitorPositions: k.competitorPositions ?? {},
+          snapshots: Array.isArray(k.snapshots) ? k.snapshots : [],
+        })),
+      genreId: a.genreId ?? null,
+    }));
+  return { version: 1, exportedAt: r.exportedAt ?? isoNow(), apps };
+}
+
+function emit() {
+  for (const l of listeners) l();
+}
+
+function commit(next: Workspace, push = true) {
+  state = { ...next, exportedAt: isoNow() };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    /* storage full or blocked: keep in memory */
+  }
+  emit();
+  if (push) scheduleSync();
+}
+
+export function getDevice(): Device {
+  try {
+    const d = JSON.parse(localStorage.getItem(DEVICE) ?? "null");
+    if (d?.deviceId && d?.secret) return d;
+  } catch {
+    /* fall through */
+  }
+  const d = { deviceId: `web-${hex(10)}`, secret: hex(24) };
+  localStorage.setItem(DEVICE, JSON.stringify(d));
+  return d;
+}
+
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushNow, 1500);
+}
+
+export async function pushNow() {
+  const d = getDevice();
+  sync = { status: "saving" };
+  emit();
+  try {
+    const { apps, ...rest } = state;
+    const r = await syncBackup(d.deviceId, d.secret, { ...rest, apps });
+    sync = { status: "saved", at: r.updatedAt };
+  } catch (e) {
+    sync = { status: "error", error: (e as Error).message };
+  }
+  emit();
+}
+
+/** Switch to the workspace saved under another recovery code (from the phone, say). */
+export async function applyRecoveryCode(code: string): Promise<number> {
+  const d = parseCode(code);
+  if (!d) throw new Error("That isn't a recovery code. It starts with ASO1-.");
+  const r = await syncRestore(d.deviceId, d.secret);
+  localStorage.setItem(DEVICE, JSON.stringify(d));
+  const ws = r.payload ? normalize(r.payload) : state;
+  commit(ws, !r.payload);
+  sync = { status: "saved", at: r.updatedAt };
+  emit();
+  return ws.apps.length;
+}
+
+const subscribe = (l: () => void) => {
+  load();
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+export function useWorkspace(): Workspace {
+  return useSyncExternalStore(
+    subscribe,
+    () => (load(), state),
+    () => EMPTY,
+  );
+}
+export function useSyncState(): SyncState {
+  return useSyncExternalStore(
+    subscribe,
+    () => sync,
+    () => sync,
+  );
+}
+export const getWorkspace = () => (load(), state);
+
+// ---- edits ----
+
+const update = (fn: (apps: WorkspaceApp[]) => WorkspaceApp[]) =>
+  commit({ ...getWorkspace(), apps: fn(getWorkspace().apps) });
+const editApp = (appId: number, fn: (a: WorkspaceApp) => WorkspaceApp) =>
+  update((apps) => apps.map((a) => (a.appId === appId ? fn(a) : a)));
+
+export function followApp(
+  a: { id: number; name: string; developer: string; icon: string; genreId: number | null },
+  country = "us",
+) {
+  if (getWorkspace().apps.some((x) => x.appId === a.id)) return;
+  update((apps) => [
+    ...apps,
+    {
+      appId: a.id,
+      country,
+      name: a.name,
+      developer: a.developer,
+      iconURL: a.icon,
+      addedAt: isoNow(),
+      competitorIds: [],
+      draftTitle: "",
+      draftSubtitle: "",
+      draftKeywords: "",
+      keywords: [],
+      genreId: a.genreId,
+    },
+  ]);
+}
+export const unfollowApp = (appId: number) =>
+  update((apps) => apps.filter((a) => a.appId !== appId));
+export const setCountry = (appId: number, country: string) =>
+  editApp(appId, (a) => ({ ...a, country }));
+
+export const addCompetitor = (appId: number, other: number) =>
+  editApp(appId, (a) =>
+    a.competitorIds.includes(other) || other === appId
+      ? a
+      : { ...a, competitorIds: [...a.competitorIds, other] },
+  );
+export const removeCompetitor = (appId: number, other: number) =>
+  editApp(appId, (a) => ({ ...a, competitorIds: a.competitorIds.filter((x) => x !== other) }));
+
+export const normTerm = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
+export function addKeywords(appId: number, text: string): number {
+  const terms = [
+    ...new Set(
+      text
+        .split(/[,\n]/)
+        .map(normTerm)
+        .filter((t) => t && t.length <= 100),
+    ),
+  ];
+  let added = 0;
+  editApp(appId, (a) => {
+    const have = new Set(a.keywords.map((k) => k.term));
+    const fresh = terms.filter((t) => !have.has(t));
+    added = fresh.length;
+    return {
+      ...a,
+      keywords: [
+        ...a.keywords,
+        ...fresh.map((term) => ({
+          term,
+          addedAt: isoNow(),
+          competitorPositions: {},
+          snapshots: [],
+        })),
+      ],
+    };
+  });
+  return added;
+}
+export const removeKeyword = (appId: number, term: string) =>
+  editApp(appId, (a) => ({ ...a, keywords: a.keywords.filter((k) => k.term !== term) }));
+
+/** Keep the newest rank of a keyword on the device too, one snapshot a day, as the iOS app does. */
+export function recordPosition(
+  appId: number,
+  term: string,
+  position: number | null,
+  competitorPositions: Record<string, number>,
+) {
+  const day = isoNow().slice(0, 10);
+  editApp(appId, (a) => ({
+    ...a,
+    keywords: a.keywords.map((k) => {
+      if (k.term !== term) return k;
+      const last = k.snapshots.at(-1);
+      if (last?.date.slice(0, 10) === day && last.position === position) return k;
+      const snaps = last?.date.slice(0, 10) === day ? k.snapshots.slice(0, -1) : k.snapshots;
+      return {
+        ...k,
+        competitorPositions,
+        snapshots: [...snaps, { date: isoNow(), position }].slice(-400),
+      };
+    }),
+  }));
+}
