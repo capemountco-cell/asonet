@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: 22
       - name: Chart server packing tests
-        run: node --experimental-strip-types --test server/aso-charts/frames.test.ts
+        run: node --experimental-strip-types --test server/aso-charts/frames.test.ts server/aso-keywords/providers.test.ts
       - name: ASOKit unit tests (Swift package)
         working-directory: ios/ASOKit
         run: swift test
