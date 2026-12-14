@@ -22,6 +22,8 @@
 //   history { appId, country, chart, range, genreId? }
 //           range: "24h" | "48h" | "72h" | "7d" (hourly points), "30d" | "90d" (daily),
 //                  "1y" (weekly); legacy "hour" | "day" | "week" still accepted
+//   where   { appIds: [id...], genreIds?: { id: genre } }  where each app charts right now, in every
+//           recorded storefront: { apps: { id: { country: { topfree: n, ..., category?: { chart: n } } } }, at }
 //   ingest  { country, categories, results: { "topfree:0": [appId...] | null, ... }, apple? }
 //           (header x-aso-cron: <token>)  store a pass that aso_chart_tick read
 //   collect { country, background? } (header x-aso-cron: <token>)  sample one storefront from here;
@@ -378,6 +380,45 @@ Deno.serve(async (req) => {
     const sampled = [];
     for (const c of sampleNow) sampled.push(await collectCountry(db, c, false, false));
     return json(200, { ok: true, watching: rows.length, backfilled, sampled });
+  }
+
+  if (body.action === "where") {
+    const ids = (Array.isArray(body.appIds) ? body.appIds : []).filter(validApp).slice(0, 12) as number[];
+    if (!ids.length) return json(400, { ok: false, error: "No valid apps." });
+    const genreOf = (body.genreIds && typeof body.genreIds === "object" ? body.genreIds : {}) as Record<string, unknown>;
+    const { data: keys } = await db.rpc("aso_chart_keys", { p_ids: ids });
+    const keyOf = new Map<number, number>();
+    ids.forEach((id, i) => Array.isArray(keys) && keys[i] && keyOf.set(id, keys[i]));
+    const { data: rows, error } = await db.rpc("aso_chart_latest_frames");
+    if (error) return json(500, { ok: false, error: "Could not read charts." });
+    const decoded = await decodeRows(db, (rows ?? []) as FrameRow[]);
+    const apps: Record<number, Record<string, Record<string, unknown>>> = {};
+    let at: string | null = null;
+    for (const id of ids) {
+      apps[id] = {};
+      const k = keyOf.get(id);
+      if (!k) continue;
+      const g = validGenre(genreOf[String(id)]) ? genreOf[String(id)] as number : null;
+      for (const r of (rows ?? []) as (FrameRow & { country: string })[]) {
+        const f = decoded.get(r.id);
+        if (!f) continue;
+        if (!at || r.captured_at > at) at = r.captured_at;
+        const entry: Record<string, unknown> = {};
+        const category: Record<string, number> = {};
+        for (const chart of CHARTS) {
+          const i = f[SCOPES.findIndex((s) => s.chart === chart && s.genre === 0)]?.indexOf(k) ?? -1;
+          if (i >= 0) entry[chart] = i + 1;
+          if (g) {
+            const si = SCOPES.findIndex((s) => s.chart === chart && s.genre === g);
+            const j = si >= 0 ? f[si]?.indexOf(k) ?? -1 : -1;
+            if (j >= 0) category[chart] = j + 1;
+          }
+        }
+        if (Object.keys(category).length) entry.category = category;
+        if (Object.keys(entry).length) apps[id][r.country] = entry;
+      }
+    }
+    return json(200, { ok: true, at, apps });
   }
 
   if (body.action === "history") {
