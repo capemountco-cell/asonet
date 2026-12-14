@@ -33,7 +33,8 @@ struct AppView: View {
                 }
                 kpis
                 ChartOverlayPanel(apps: overlayApps, countries: [app.country] + extraCountries,
-                                  title: "Rank over time") { removed in
+                                  title: "Rank over time",
+                                  initialKind: model.headline(app.appId, country: app.country)?.kind ?? app.defaultChartKind) { removed in
                     if removed.id != app.appId { model.removeCompetitor(removed.id, from: app) }
                 }
                 overlayControls
@@ -101,20 +102,17 @@ struct AppView: View {
         let categoryRank = category.flatMap { $0.topfree ?? $0.toppaid ?? $0.topgrossing }
         let reach = model.chartingCountries(app.appId)
         let vis = model.cachedVisibility(app)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            KPITile(label: head.map { "Top \($0.kind.title) today" } ?? "Chart rank today",
-                    value: head.map { "#\($0.rank)" } ?? "–",
-                    footnote: categoryRank.map { "#\($0) in \(app.categoryName)" } ?? (head == nil ? "Not in the top 100" : nil),
-                    systemImage: "list.number")
-            KPITile(label: "Rating", value: app.rating.map { String(format: "%.1f", $0) } ?? "–",
-                    footnote: app.ratingCount.map { "\($0.formatted(.number.notation(.compactName))) ratings" },
-                    systemImage: "star.fill", tint: DS.gold)
-            KPITile(label: "Charting in", value: reach.map { "\($0)" } ?? "…",
-                    footnote: "of 174 countries", systemImage: "globe")
-            KPITile(label: "Keyword visibility", value: vis.map { "\(Int($0.score.rounded()))" } ?? "–",
-                    footnote: vis == nil ? (model.hasKeywordKey ? "Checking…" : "Needs a keyword API key") : "out of 100",
-                    systemImage: "eye")
+        return HStack(alignment: .top, spacing: 0) {
+            MiniStat(label: head.map { "Top \($0.kind.title)" } ?? "Chart rank",
+                     value: head.map { "#\($0.rank)" } ?? "–",
+                     unit: categoryRank.map { "#\($0) in category" } ?? (head == nil ? "not in top 100" : "today"))
+            MiniStat(label: "Rating", value: app.rating.map { String(format: "%.1f★", $0) } ?? "–",
+                     unit: app.ratingCount.map { "\($0.formatted(.number.notation(.compactName))) ratings" })
+            MiniStat(label: "Charting in", value: reach.map { "\($0)" } ?? "…", unit: "of 174 countries")
+            MiniStat(label: "Visibility", value: vis.map { "\(Int($0.score.rounded()))" } ?? "–",
+                     unit: vis == nil ? (model.hasKeywordKey ? "checking" : "needs API key") : "out of 100")
         }
+        .card(padding: 16)
     }
 
     private var overlayControls: some View {

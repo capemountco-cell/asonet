@@ -52,7 +52,8 @@ struct CompareView: View {
                     Text("Add apps above to compare them.").font(.body).foregroundStyle(DS.textSecondary)
                         .card(padding: 18)
                 } else if metric == .chart {
-                    ChartOverlayPanel(apps: apps, countries: [activeCountry] + extraCountries.filter { $0 != activeCountry }) { removed in
+                    ChartOverlayPanel(apps: apps, countries: [activeCountry] + extraCountries.filter { $0 != activeCountry },
+                                      initialKind: apps.first.flatMap { model.headline($0.id, country: activeCountry)?.kind }) { removed in
                         apps.removeAll { $0.id == removed.id }
                     }
                 } else {

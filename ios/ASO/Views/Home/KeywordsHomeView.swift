@@ -48,19 +48,22 @@ struct KeywordsHomeView: View {
     private func content(_ app: TrackedApp) -> some View {
         let keywords = app.keywords.sorted { ($0.currentPosition ?? 999, $0.term) < ($1.currentPosition ?? 999, $1.term) }
         let term = selected ?? keywords.first?.term
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             FilterPill(title: app.name, systemImage: "app") {
                 ForEach(apps) { a in
                     Button(a.name) { model.keywordsAppFilter = a.persistentModelID; selected = nil }
                 }
             }
-            Text("\(app.storefront.flag) \(app.storefront.name)").font(.subheadline).foregroundStyle(DS.textSecondary)
-            Spacer(minLength: 0)
-            Button { Task { await model.refresh(app, force: true); await loadServer(app) } } label: {
-                Label("Check all", systemImage: "arrow.clockwise")
+            HStack(spacing: 8) {
+                Text("\(app.storefront.flag) \(app.storefront.name)")
+                    .font(.subheadline).foregroundStyle(DS.textSecondary).lineLimit(1)
+                Spacer(minLength: 8)
+                Button { Task { await model.refresh(app, force: true); await loadServer(app) } } label: {
+                    Label("Check all", systemImage: "arrow.clockwise").fixedSize()
+                }
+                .buttonStyle(.secondaryTinted(fullWidth: false))
+                .disabled(model.isRefreshing(app))
             }
-            .buttonStyle(.secondaryTinted(fullWidth: false))
-            .disabled(model.isRefreshing(app))
         }
         stats(app, keywords)
         if model.keywordStatus != nil, !model.hasKeywordKey {

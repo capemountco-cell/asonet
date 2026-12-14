@@ -7,9 +7,12 @@ struct ChartOverlayPanel: View {
     let apps: [OverlayApp]
     let countries: [String]
     var title = "Top chart rank"
+    /// Chart to open on (for example the one the app ranks best in).
+    var initialKind: ChartKind?
     var onRemove: ((OverlayApp) -> Void)?
 
     @State private var kind: ChartKind = .topFree
+    @State private var didSetKind = false
     @State private var category = false
     @State private var loading = false
     @State private var error: String?
@@ -41,12 +44,6 @@ struct ChartOverlayPanel: View {
                 Heading(title, subtitle: subtitle(lines))
                 if loading { ProgressView().controlSize(.small) }
             }
-            Segments(options: ChartKind.allCases.map { ($0, "Top \($0.title)") }, selection: $kind)
-            HStack(spacing: 8) {
-                Segments(options: [(false, "Overall"), (true, "Category")], selection: $category)
-                Spacer(minLength: 0)
-            }
-            Segments(options: ChartRange.allCases.map { ($0, $0.title) }, selection: $model.rankRange)
             if lines.allSatisfy({ $0.points.isEmpty }) {
                 Text(loading ? "Loading ranks…" : emptyText)
                     .font(.subheadline).foregroundStyle(DS.textSecondary)
@@ -58,9 +55,22 @@ struct ChartOverlayPanel: View {
             if !lines.isEmpty {
                 OverlayLegend(series: lines, onRemove: removeHandler)
             }
+            HStack(spacing: 8) {
+                FilterPill(title: "Top \(kind.title)", systemImage: "list.number") {
+                    ForEach(ChartKind.allCases) { k in
+                        Button("Top \(k.title)") { kind = k }
+                    }
+                }
+                Segments(options: [(false, "Overall"), (true, "Category")], selection: $category)
+            }
+            Segments(options: ChartRange.allCases.map { ($0, $0.title) }, selection: $model.rankRange)
             if let error { ErrorNote(message: error) }
         }
         .card(padding: 16)
+        .onAppear {
+            if !didSetKind, let initialKind { kind = initialKind }
+            didSetKind = true
+        }
         .task(id: loadKey) { await load() }
     }
 
