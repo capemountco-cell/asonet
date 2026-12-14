@@ -1,0 +1,13 @@
+import Foundation
+
+/// Public configuration. The Supabase publishable key is designed to ship in
+/// clients; every privileged operation runs inside the `aso-sync` edge function
+/// with the service-role key, which never leaves the server.
+enum Config {
+    static let syncEndpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/aso-sync")!
+    static let chartsEndpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/aso-charts")!
+    static let supabasePublishableKey = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M"
+    /// Keyword scores are recomputed when older than this.
+    static let rescoreAfter: TimeInterval = 7 * 24 * 3600
+    static let maxKeywordsPerApp = 100
+}

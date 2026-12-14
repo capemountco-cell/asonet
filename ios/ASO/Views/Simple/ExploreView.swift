@@ -1,0 +1,183 @@
+import SwiftUI
+import SwiftData
+import ASOKit
+
+/// Find any app or search term, and browse Apple's top charts.
+struct ExploreView: View {
+    @Environment(AppModel.self) private var model
+    @Query(sort: \TrackedApp.addedAt) private var apps: [TrackedApp]
+    @State private var search = AppSearchModel()
+    @State private var entries: [ChartEntry] = []
+    @State private var loading = false
+    @State private var error: String?
+    @State private var shown = 25
+    @State private var preview: Preview?
+
+    struct Preview: Identifiable {
+        let id: Int
+        var rank: Int?
+    }
+
+    private var query: String { search.query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var loadKey: String { "\(model.chartKind.rawValue)-\(model.activeMarketCountry)-\(model.chartCategory?.id ?? 0)" }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                MacPageTitle(title: "Explore")
+                searchBox
+                if query.count >= 2 {
+                    results
+                } else {
+                    charts
+                }
+            }
+            .screenColumn()
+        }
+        .canvasBackground()
+        .navigationTitle("Explore")
+        .largeTitle()
+        .refreshable { await load() }
+        .task(id: loadKey) { shown = 25; await load() }
+        .sheet(item: $preview) { p in StoreAppSheet(appId: p.id, country: model.activeMarketCountry, rank: p.rank) }
+    }
+
+    // MARK: Search
+
+    private var searchBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Find an app or a search term").font(.body.weight(.semibold)).foregroundStyle(DS.text)
+            SearchField(placeholder: "App name, link, or words people search", text: $search.query, identifier: "exploreSearch") {
+                search.search(country: model.activeMarketCountry, client: model.client, debounce: false)
+            }
+            .onChange(of: search.query) { _, _ in search.search(country: model.activeMarketCountry, client: model.client) }
+        }
+    }
+
+    private var results: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                model.rememberSearch(query)
+                model.open(.research(query))
+            } label: {
+                LinkRow(title: "See who shows up for “\(query)”",
+                        subtitle: "How popular this search is and how hard it is to rank for",
+                        systemImage: "text.magnifyingglass")
+            }
+            .buttonStyle(.plain)
+            .card(padding: 14)
+            .accessibilityIdentifier("analyseSearch")
+
+            Heading("Apps")
+            if search.isLoading {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Searching the \(Storefront.forCode(model.activeMarketCountry).name) App Store…").font(.subheadline).foregroundStyle(DS.textSecondary)
+                }
+                .frame(minHeight: DS.minTouch)
+            }
+            if let error = search.error {
+                ErrorNote(message: error) { search.search(country: model.activeMarketCountry, client: model.client, debounce: false) }
+            }
+            if !search.results.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(search.results) { app in
+                        Button { preview = Preview(id: app.id) } label: { resultRow(app) }
+                            .buttonStyle(.plain)
+                        if app.id != search.results.last?.id { Divider().padding(.leading, 76) }
+                    }
+                }
+                .card(padding: 0)
+            }
+        }
+    }
+
+    private func resultRow(_ app: StoreApp) -> some View {
+        HStack(spacing: 14) {
+            AppIcon(url: app.iconURL, size: 50)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name).font(.body.weight(.semibold)).foregroundStyle(DS.text).lineLimit(2)
+                Text([app.developer, app.genre].compactMap { $0 }.joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(DS.textSecondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if apps.contains(where: { $0.appId == app.id }) { Tag(text: "Tracking") }
+            Image(systemName: "chevron.right").font(.subheadline.weight(.bold)).foregroundStyle(DS.textTertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 70)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Charts
+
+    private var charts: some View {
+        @Bindable var model = model
+        return VStack(alignment: .leading, spacing: 14) {
+            Heading("Top charts right now", subtitle: Storefront.forCode(model.activeMarketCountry).name)
+            Picker("Chart", selection: $model.chartKind) {
+                ForEach(ChartKind.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.large)
+            .frame(minHeight: DS.minTouch)
+            .accessibilityIdentifier("chartKind")
+
+            HStack(spacing: 12) {
+                Text("Category").font(.body).foregroundStyle(DS.textSecondary)
+                Spacer(minLength: 8)
+                Picker("Category", selection: $model.chartCategory) {
+                    Text("All apps").tag(AppCategory?.none)
+                    ForEach(AppCategory.all) { c in Text(c.name).tag(AppCategory?.some(c)) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .accessibilityIdentifier("chartCategory")
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .background(DS.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DS.border))
+
+            if loading && entries.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 220)
+            } else if let error, entries.isEmpty {
+                ErrorNote(message: error) { Task { await load() } }
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(entries.prefix(shown)) { entry in
+                        Button { preview = Preview(id: entry.id, rank: entry.rank) } label: {
+                            ChartRow(entry: entry, tracked: apps.contains { $0.appId == entry.id })
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("chartRow")
+                        if entry.id != entries.prefix(shown).last?.id { Divider().padding(.leading, 96) }
+                    }
+                    if entries.count > shown {
+                        Divider()
+                        Button("Show more") { withAnimation { shown += 25 } }
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .foregroundStyle(DS.accent)
+                    }
+                }
+                .card(padding: 0)
+            }
+        }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            entries = try await model.client.topChart(model.chartKind, country: model.activeMarketCountry, limit: 100, categoryId: model.chartCategory?.id)
+            error = nil
+        } catch {
+            self.error = "Couldn't load the chart. Check your connection and try again."
+        }
+    }
+}

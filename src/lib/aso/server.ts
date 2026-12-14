@@ -1,0 +1,149 @@
+// The ASO server: Supabase edge functions. The publishable key is meant for browsers; paid API keys
+// (SerpApi, SearchApi) stay in the functions' secrets.
+import type { Chart } from "./apple";
+
+export const SUPABASE_URL = "https://qxicmbqqyedtggaowvrr.supabase.co";
+export const PUBLISHABLE_KEY = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M";
+
+export class ServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(fn: string, body: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: PUBLISHABLE_KEY },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.ok === false)
+    throw new ServerError(data?.error ?? `Server answered ${res.status}`, res.status);
+  return data as T;
+}
+
+// ---- Top charts ----
+
+export type Range = "24h" | "72h" | "7d" | "30d" | "90d" | "1y";
+export type RankPoint = {
+  t: string;
+  genreId: number;
+  best: number;
+  average: number;
+  latest: number;
+  samples: number;
+};
+export type History = {
+  points: RankPoint[];
+  genreId: number | null;
+  watchingSince: string | null;
+  lastSampledAt: string | null;
+  bucket: string;
+};
+
+export const watchApps = (apps: { appId: number; country: string; genreId: number }[]) =>
+  call<{ watching: number; backfilled: number }>("aso-charts", { action: "watch", apps });
+
+export const chartHistory = (
+  appId: number,
+  country: string,
+  chart: Chart,
+  range: Range,
+  genreId?: number | null,
+) =>
+  call<History>("aso-charts", {
+    action: "history",
+    appId,
+    country,
+    chart,
+    range,
+    genreId: genreId ?? undefined,
+  });
+
+export type Where = Record<
+  string,
+  {
+    topfree?: number;
+    toppaid?: number;
+    topgrossing?: number;
+    category?: Partial<Record<Chart, number>>;
+  }
+>;
+export const chartsWhere = (appIds: number[], genreIds: Record<number, number | null> = {}) =>
+  call<{ at: string | null; apps: Record<string, Where> }>("aso-charts", {
+    action: "where",
+    appIds,
+    genreIds,
+  });
+
+// ---- Keywords (SerpApi, SearchApi fallback) ----
+
+export type KeywordStatus = {
+  serpapi: boolean;
+  searchapi: boolean;
+  usedToday: number;
+  dailyLimit: number;
+};
+export type Hit = {
+  id: number;
+  title: string;
+  developer: string;
+  icon: string;
+  rating: number | null;
+  ratings: number | null;
+};
+export type KeywordCheck = {
+  term: string;
+  country: string;
+  provider: string;
+  checkedAt: string;
+  cached: boolean;
+  total: number;
+  positions: Record<string, number | null>;
+  top: Hit[];
+};
+export type TrendPoint = { t: number; v: number };
+export type Trends = {
+  term: string;
+  range: string;
+  points: TrendPoint[];
+  interest: number | null;
+  fetchedAt: string;
+  provider: string;
+};
+export type Visibility = {
+  score: number;
+  keywords: { term: string; position: number | null; checked: boolean; interest: number | null }[];
+  series: { day: string; score: number }[];
+};
+
+export const keywordStatus = () => call<KeywordStatus>("aso-keywords", { action: "status" });
+export const checkKeyword = (term: string, country: string, appIds: number[], fresh = false) =>
+  call<KeywordCheck>("aso-keywords", { action: "check", term, country, appIds, fresh });
+export const keywordHistory = (term: string, country: string, appId: number, days = 90) =>
+  call<{ points: { at: string; position: number | null }[] }>("aso-keywords", {
+    action: "history",
+    term,
+    country,
+    appId,
+    days,
+  });
+export const keywordTrends = (term: string, country: string, range = "90d") =>
+  call<Trends>("aso-keywords", { action: "trends", term, country, range });
+export const keywordVisibility = (appId: number, country: string, terms: string[], days = 30) =>
+  call<Visibility>("aso-keywords", { action: "visibility", appId, country, terms, days });
+
+// ---- Sync ----
+
+export const syncBackup = (deviceId: string, deviceSecret: string, payload: unknown) =>
+  call<{ updatedAt: string }>("aso-sync", { action: "backup", deviceId, deviceSecret, payload });
+export const syncRestore = (deviceId: string, deviceSecret: string) =>
+  call<{ payload: unknown | null; updatedAt?: string }>("aso-sync", {
+    action: "restore",
+    deviceId,
+    deviceSecret,
+  });
