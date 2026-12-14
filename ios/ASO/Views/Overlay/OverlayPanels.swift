@@ -12,7 +12,7 @@ struct ChartOverlayPanel: View {
     var onRemove: ((OverlayApp) -> Void)?
 
     @State private var kind: ChartKind = .topFree
-    @State private var didSetKind = false
+    @State private var userPickedKind = false
     @State private var category = false
     @State private var loading = false
     @State private var error: String?
@@ -58,7 +58,7 @@ struct ChartOverlayPanel: View {
             HStack(spacing: 8) {
                 FilterPill(title: "Top \(kind.title)", systemImage: "list.number") {
                     ForEach(ChartKind.allCases) { k in
-                        Button("Top \(k.title)") { kind = k }
+                        Button("Top \(k.title)") { kind = k; userPickedKind = true }
                     }
                 }
                 Segments(options: [(false, "Overall"), (true, "Category")], selection: $category)
@@ -68,8 +68,11 @@ struct ChartOverlayPanel: View {
         }
         .card(padding: 16)
         .onAppear {
-            if !didSetKind, let initialKind { kind = initialKind }
-            didSetKind = true
+            if !userPickedKind, let initialKind { kind = initialKind }
+        }
+        .onChange(of: initialKind) { _, newKind in
+            // The best chart is known once country ranks load; follow it until the user picks one.
+            if !userPickedKind, let newKind { kind = newKind }
         }
         .task(id: loadKey) { await load() }
     }
