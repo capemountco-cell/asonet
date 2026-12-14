@@ -6,6 +6,8 @@ import Foundation
 enum Config {
     static let syncEndpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/aso-sync")!
     static let chartsEndpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/aso-charts")!
+    /// Keyword ranks (SerpApi / SearchApi) and Google Trends. The API keys live in Supabase secrets.
+    static let keywordsEndpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/aso-keywords")!
     static let supabasePublishableKey = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M"
     /// Keyword scores are recomputed when older than this.
     static let rescoreAfter: TimeInterval = 7 * 24 * 3600

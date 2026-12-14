@@ -24,7 +24,7 @@ struct ExploreView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                MacPageTitle(title: "Explore")
+                MacPageTitle(title: "Charts")
                 searchBox
                 if query.count >= 2 {
                     results
@@ -35,8 +35,9 @@ struct ExploreView: View {
             .screenColumn()
         }
         .canvasBackground()
-        .navigationTitle("Explore")
+        .navigationTitle("Charts")
         .largeTitle()
+        .shellToolbar()
         .refreshable { await load() }
         .task(id: loadKey) { shown = 25; await load() }
         .sheet(item: $preview) { p in StoreAppSheet(appId: p.id, country: model.activeMarketCountry, rank: p.rank) }

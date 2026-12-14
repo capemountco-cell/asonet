@@ -20,6 +20,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: model.hasOnboarded)
         .task {
             await model.apply(launch: LaunchOptions.current)
+            await model.loadKeywordStatus()
             await model.syncCharts()
         }
     }
@@ -42,11 +43,10 @@ struct SectionRoot: View {
     let section: AppModel.Section
     var body: some View {
         switch section {
-        case .today: TodayView()
-        case .explore: ExploreView()
-        case .settings:
-            SettingsView(embedded: true)
-                .navigationTitle("Settings")
+        case .apps: MyAppsView()
+        case .compare: CompareView()
+        case .keywords: KeywordsHomeView()
+        case .charts: ExploreView()
         }
     }
 }
@@ -127,7 +127,7 @@ struct MacShell: View {
                 switch item {
                 case let .app(id)?:
                     if model.sidebarApp != id { model.appPath = [] }
-                    model.section = .today; model.sidebarApp = id
+                    model.section = .apps; model.sidebarApp = id
                 case let .section(s)?:
                     if model.sidebarApp != nil || model.section != s { model.paths[s] = [] }
                     model.section = s; model.sidebarApp = nil
@@ -140,7 +140,7 @@ struct MacShell: View {
         NavigationSplitView {
             List(selection: selection) {
                 Section {
-                    ForEach([AppModel.Section.today, .explore]) { section in
+                    ForEach(AppModel.Section.allCases) { section in
                         Label(section.title, systemImage: section.systemImage).tag(SidebarItem.section(section))
                     }
                 }

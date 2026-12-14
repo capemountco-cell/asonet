@@ -94,23 +94,28 @@ extension AppModel {
         guard let screen = o.screen else { return }
         let first = apps().first
         switch screen {
-        case "today", "overview", "apps": section = .today
-        case "explore", "charts", "research": section = .explore
-        case "settings": section = .settings
+        case "today", "overview", "apps": section = .apps
+        case "compare": section = .compare
+        case "compare-keyword":
+            section = .compare
+            compareMetric = "keyword"
+        case "keywords": section = .keywords
+        case "explore", "charts": section = .charts
+        case "settings": showSettings = true
         case "countries":
-            section = .settings
-            paths[.settings] = [.countries]
+            section = .apps
+            paths[.apps] = [.countries]
         case "add-app": showAddApp = true
-        case "research-result":
-            section = .explore
-            paths[.explore] = [.research(o.research ?? "habit tracker")]
+        case "research", "research-result":
+            section = .charts
+            paths[.charts] = [.research(o.research ?? "habit tracker")]
         case "keyword":
             let best = allKeywords().filter { $0.currentPosition != nil }.min { ($0.currentPosition ?? 999) < ($1.currentPosition ?? 999) }
             if let k = best ?? allKeywords().first, let app = k.app {
                 openApp(app, tab: .keywords)
                 open(.keyword(k.persistentModelID))
             }
-        case "searches", "keywords":
+        case "searches":
             if let first { openApp(first, tab: .keywords) }
         default:
             if screen.hasPrefix("app"), let first {

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// How finely rank history is grouped.
 public enum ChartBucket: String, Codable, Sendable {
@@ -224,10 +227,61 @@ public struct ChartRankClient: Sendable {
         ChartRankHistory(range: range, genreId: r.genreId, watchingSince: r.watchingSince, lastSampledAt: r.lastSampledAt, points: r.points ?? [])
     }
 
+    struct WhereBody: Encodable { var action = "where"; var appIds: [Int]; var genreIds: [String: Int] }
+
+    /// Each app's position right now in every recorded storefront (from the latest hourly samples).
+    public func whereRanked(appIds: [Int], genreIds: [Int: Int] = [:]) async throws -> [Int: [String: CountryRanks]] {
+        guard !appIds.isEmpty else { return [:] }
+        var request = try makeRequest(WhereBody(appIds: Array(appIds.prefix(12)), genreIds: Dictionary(uniqueKeysWithValues: genreIds.map { (String($0.key), $0.value) })))
+        request.timeoutInterval = 30
+        let (data, _) = try await session.data(for: request)
+        return try Self.decodeWhere(data)
+    }
+
+    /// Decodes a raw `where` reply (exposed for tests).
+    public static func decodeWhere(_ data: Data) throws -> [Int: [String: CountryRanks]] {
+        struct WhereReply: Decodable { var ok: Bool; var error: String?; var apps: [String: [String: CountryRanks]]? }
+        let r = try JSONDecoder().decode(WhereReply.self, from: data)
+        guard r.ok, let apps = r.apps else { throw ChartError.server(r.error ?? "Rankings are unavailable right now.") }
+        var out: [Int: [String: CountryRanks]] = [:]
+        for (k, v) in apps { if let id = Int(k) { out[id] = v } }
+        return out
+    }
+
     /// Decodes a raw `history` reply (exposed for tests).
     public static func decodeHistory(_ data: Data, range: ChartRange) throws -> ChartRankHistory {
         let r = try ChartRankHistory.decoder.decode(Reply.self, from: data)
         guard r.ok else { throw ChartError.server(r.error ?? "Chart history failed.") }
         return history(from: r, range: range)
+    }
+}
+
+/// An app's top-chart positions in one country right now.
+public struct CountryRanks: Codable, Hashable, Sendable {
+    public struct Category: Codable, Hashable, Sendable {
+        public var topfree: Int?
+        public var toppaid: Int?
+        public var topgrossing: Int?
+    }
+    public var topfree: Int?
+    public var toppaid: Int?
+    public var topgrossing: Int?
+    public var category: Category?
+
+    public init(topfree: Int? = nil, toppaid: Int? = nil, topgrossing: Int? = nil, category: Category? = nil) {
+        self.topfree = topfree; self.toppaid = toppaid; self.topgrossing = topgrossing; self.category = category
+    }
+
+    public func rank(_ kind: ChartKind) -> Int? {
+        switch kind {
+        case .topFree: return topfree
+        case .topPaid: return toppaid
+        case .topGrossing: return topgrossing
+        }
+    }
+    /// The first chart the app is in, free before paid before grossing.
+    public var headline: (kind: ChartKind, rank: Int)? {
+        for k in [ChartKind.topFree, .topPaid, .topGrossing] { if let r = rank(k) { return (k, r) } }
+        return nil
     }
 }

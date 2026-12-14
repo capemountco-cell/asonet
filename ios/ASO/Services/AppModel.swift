@@ -14,22 +14,24 @@ final class AppModel {
         var fraction: Double { total == 0 ? 0 : Double(done) / Double(total) }
     }
 
-    /// Top-level destinations: iPhone tabs and Mac sidebar rows.
+    /// Top-level destinations: iPhone tabs and Mac sidebar rows. Settings is a sheet.
     enum Section: String, Hashable, CaseIterable, Identifiable {
-        case today, explore, settings
+        case apps, compare, keywords, charts
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .today: return "Today"
-            case .explore: return "Explore"
-            case .settings: return "Settings"
+            case .apps: return "My apps"
+            case .compare: return "Compare"
+            case .keywords: return "Keywords"
+            case .charts: return "Charts"
             }
         }
         var systemImage: String {
             switch self {
-            case .today: return "sun.max"
-            case .explore: return "magnifyingglass"
-            case .settings: return "gearshape"
+            case .apps: return "square.grid.2x2"
+            case .compare: return "chart.line.uptrend.xyaxis"
+            case .keywords: return "text.magnifyingglass"
+            case .charts: return "list.number"
             }
         }
     }
@@ -83,13 +85,15 @@ final class AppModel {
     let context: ModelContext
     let client: AppStoreClient
 
-    var section: Section = .today
+    var section: Section = .apps
     /// Mac sidebar can also select a tracked app directly.
     var sidebarApp: PersistentIdentifier?
     var paths: [Section: [Route]] = [:]
     /// Mac only: pages pushed on top of the app chosen in the sidebar.
     var appPath: [Route] = []
     var showSettings = false
+    /// Compare screen's starting metric ("chart" or "keyword"); set by launch options.
+    var compareMetric = "chart"
     var chartKind: ChartKind = .topFree
     /// Country override for Research and Charts ("" = default country).
     var marketCountry = ""
@@ -166,7 +170,7 @@ final class AppModel {
         paths[target, default: []].append(route)
     }
 
-    /// Opens an app's screen in Today (and, optionally, one of its extra pages on top).
+    /// Opens an app's screen in My apps (and, optionally, one of its extra pages on top).
     func openApp(_ app: TrackedApp, tab: AppTab? = nil) {
         let id = app.persistentModelID
         var extra: [Route] = []
@@ -175,13 +179,13 @@ final class AppModel {
         case .keywords?: extra = [.searches(id)]
         case let t?: extra = [.appTab(id, t)]
         }
-        section = .today
+        section = .apps
         if DS.isMac {
             sidebarApp = id
             appPath = extra
         } else {
             sidebarApp = nil
-            paths[.today] = [.app(id)] + extra
+            paths[.apps] = [.app(id)] + extra
         }
     }
 
@@ -189,7 +193,7 @@ final class AppModel {
     func closeApp() {
         sidebarApp = nil
         appPath = []
-        paths[.today] = []
+        paths[.apps] = []
     }
 
     func trackedApp(_ id: PersistentIdentifier) -> TrackedApp? { apps().first { $0.persistentModelID == id } }
@@ -223,12 +227,21 @@ final class AppModel {
 
     /// Cached histories keyed by app, chart and range.
     var chartHistories: [String: ChartRankHistory] = [:]
+    /// Current chart positions in every storefront, per app id (from the hourly recorder).
+    var countryRanks: [Int: [String: CountryRanks]] = [:]
+    /// Rank histories for any app, tracked or not, keyed by `overlayKey`.
+    var overlayHistories: [String: ChartRankHistory] = [:]
+    /// Keyword ranks and Google Trends from SerpApi / SearchApi, through the aso-keywords function.
+    var keywordStatus: KeywordServerClient.Status?
+    var serverChecks: [String: KeywordServerClient.Check] = [:]
+    var trends: [String: KeywordServerClient.Trends] = [:]
+    var visibility: [String: KeywordServerClient.Visibility] = [:]
 
     static func chartKey(_ app: TrackedApp, _ kind: ChartKind, _ range: ChartRange) -> String {
         "\(app.appId)-\(app.country)-\(kind.rawValue)-\(range.rawValue)"
     }
 
-    private var chartClient: ChartRankClient {
+    var chartClient: ChartRankClient {
         ChartRankClient(endpoint: Config.chartsEndpoint, anonKey: Config.supabasePublishableKey)
     }
 
@@ -265,9 +278,9 @@ final class AppModel {
         chartKind = kind
         chartCategory = categoryId.flatMap { id in AppCategory.all.first { $0.id == id } }
         marketCountry = country == defaultCountry ? "" : country
-        section = .explore
+        section = .charts
         sidebarApp = nil
-        paths[.explore] = []
+        paths[.charts] = []
     }
 
     // MARK: Apps
@@ -397,6 +410,13 @@ final class AppModel {
     }
 
     private func check(_ keyword: TrackedKeyword, in app: TrackedApp, rescore: Bool) async throws {
+        if hasKeywordKey, (try? await checkOnServer(keyword, in: app)) != nil {
+            if rescore, let results = try? await client.search(keyword.term, country: app.country) {
+                let reach = await client.suggestReach(keyword.term, country: app.country)
+                apply(score: Scoring.score(KeywordStats(keyword: keyword.term, resultCount: results.count, top10: Array(results.prefix(10)), suggest: reach)), to: keyword)
+            }
+            return
+        }
         let results = try await client.search(keyword.term, country: app.country)
         record(results: results, for: keyword, in: app)
         if rescore {
@@ -407,7 +427,15 @@ final class AppModel {
 
     /// Stores today's ranking (replacing an earlier check from the same day).
     func record(results: [StoreApp], for keyword: TrackedKeyword, in app: TrackedApp, at date: Date = Date()) {
-        let position = Scoring.position(of: app.appId, in: results)
+        var positions: [Int: Int] = [:]
+        for competitor in app.competitors {
+            if let p = Scoring.position(of: competitor.id, in: results) { positions[competitor.id] = p }
+        }
+        record(position: Scoring.position(of: app.appId, in: results), competitors: positions,
+               resultCount: results.count, for: keyword, at: date)
+    }
+
+    func record(position: Int?, competitors: [Int: Int], resultCount: Int, for keyword: TrackedKeyword, at date: Date = Date()) {
         let cal = Calendar.current
         for old in keyword.snapshots where cal.isDate(old.date, inSameDayAs: date) {
             context.delete(old)
@@ -416,12 +444,8 @@ final class AppModel {
         let snap = RankSnapshot(date: date, position: position)
         snap.keyword = keyword
         keyword.snapshots.append(snap)
-        var positions: [Int: Int] = [:]
-        for competitor in app.competitors {
-            if let p = Scoring.position(of: competitor.id, in: results) { positions[competitor.id] = p }
-        }
-        keyword.competitorPositions = positions
-        keyword.resultCount = results.count
+        keyword.competitorPositions = competitors
+        keyword.resultCount = resultCount
         keyword.lastChecked = date
         keyword.lastError = nil
     }

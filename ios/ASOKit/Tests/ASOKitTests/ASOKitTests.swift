@@ -326,3 +326,42 @@ final class ChartRankTests: XCTestCase {
         XCTAssertEqual(apps.first?.genreId, 6008)
     }
 }
+
+final class ServerDataTests: XCTestCase {
+    func testWhereDecodes() throws {
+        let json = #"{"ok":true,"at":"2026-12-14T22:11:20.646+00:00","apps":{"389801252":{"us":{"topfree":18,"topgrossing":3,"category":{"topfree":2}},"gb":{"toppaid":7}}}}"#
+        let w = try ChartRankClient.decodeWhere(Data(json.utf8))
+        XCTAssertEqual(w[389801252]?.count, 2)
+        XCTAssertEqual(w[389801252]?["us"]?.topfree, 18)
+        XCTAssertEqual(w[389801252]?["us"]?.category?.topfree, 2)
+        XCTAssertEqual(w[389801252]?["us"]?.headline?.rank, 18)
+        XCTAssertEqual(w[389801252]?["gb"]?.headline?.kind, .topPaid)
+        XCTAssertThrowsError(try ChartRankClient.decodeWhere(Data(#"{"ok":false,"error":"No valid apps."}"#.utf8)))
+    }
+
+    func testKeywordCheckDecodes() throws {
+        let json = #"{"term":"photo editor","country":"us","provider":"serpapi","checkedAt":"2026-12-14T20:00:00.123456+00:00","cached":false,"total":200,"positions":{"1":4,"2":null},"top":[{"id":9,"title":"A","developer":"D","icon":"x","rating":4.8,"ratings":10}]}"#
+        let c = try KeywordServerClient.decode(Data(json.utf8), as: KeywordServerClient.Check.self)
+        XCTAssertEqual(c.position(of: 1), 4)
+        XCTAssertNil(c.position(of: 2))
+        XCTAssertNil(c.position(of: 3))
+        XCTAssertEqual(c.top.first?.id, 9)
+    }
+
+    func testKeywordErrors() {
+        XCTAssertThrowsError(try KeywordServerClient.decode(Data(#"{"error":"no_keys"}"#.utf8), status: 503, as: KeywordServerClient.Status.self)) {
+            XCTAssertEqual($0 as? KeywordServerClient.KeywordError, .noKeys)
+        }
+        XCTAssertThrowsError(try KeywordServerClient.decode(Data(#"{"error":"daily_limit"}"#.utf8), status: 502, as: KeywordServerClient.Status.self)) {
+            XCTAssertEqual($0 as? KeywordServerClient.KeywordError, .dailyLimit)
+        }
+    }
+
+    func testTrendsAndVisibilityDecode() throws {
+        let t = try KeywordServerClient.decode(Data(#"{"term":"x","range":"90d","points":[{"t":1700000000,"v":64}],"interest":64,"provider":"serpapi","fetchedAt":"2026-12-14T20:00:00Z","cached":true}"#.utf8), as: KeywordServerClient.Trends.self)
+        XCTAssertEqual(t.points.first?.v, 64)
+        let v = try KeywordServerClient.decode(Data(#"{"appId":1,"country":"us","score":42.5,"keywords":[{"term":"x","position":3,"checked":true,"interest":null}],"series":[{"day":"2026-12-14","score":42.5}]}"#.utf8), as: KeywordServerClient.Visibility.self)
+        XCTAssertEqual(v.score, 42.5)
+        XCTAssertEqual(v.keywords.first?.position, 3)
+    }
+}

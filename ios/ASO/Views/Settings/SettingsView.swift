@@ -42,6 +42,17 @@ struct SettingsView: View {
             } header: { Text("Store") } footer: { Text("Used for new apps, research and charts. Chart history is recorded in all \(Storefront.all.count) App Store countries.") }
 
             Section {
+                LabeledContent("SerpApi", value: model.keywordStatus.map { $0.serpapi ? "Connected" : "No key" } ?? "Checking…")
+                LabeledContent("SearchApi", value: model.keywordStatus.map { $0.searchapi ? "Connected" : "No key" } ?? "Checking…")
+                if let s = model.keywordStatus {
+                    LabeledContent("Checks today", value: "\(s.usedToday) of \(s.dailyLimit)")
+                }
+            } header: { Text("Keyword data") } footer: {
+                Text("Search ranks for any app and Google Trends come from SerpApi or SearchApi. Their keys are stored on the server as Supabase secrets (SERPAPI_API_KEY, SEARCHAPI_API_KEY), never in the app.")
+            }
+            .task { await model.loadKeywordStatus() }
+
+            Section {
                 Toggle("Back up automatically", isOn: $model.autoBackup)
                 LabeledContent("Last backup", value: model.lastBackup?.relative ?? "Never")
                 Button { Task { working = true; await model.backupNow(); message = model.syncStatus; working = false } } label: {
