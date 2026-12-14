@@ -14,6 +14,13 @@ mkdir -p dist dmg-root
 rm -rf dmg-root/* dist/ASO.dmg
 cp -R "$APP" dmg-root/
 ln -s /Applications dmg-root/Applications
-hdiutil create -volname "ASO" -srcfolder dmg-root -ov -format UDZO dist/ASO.dmg
-hdiutil verify dist/ASO.dmg
+# hdiutil sometimes fails with "Resource temporarily unavailable" on hosted runners; retry.
+for attempt in 1 2 3 4; do
+  if hdiutil create -volname "ASO" -srcfolder dmg-root -ov -format UDZO dist/ASO.dmg && hdiutil verify dist/ASO.dmg; then
+    break
+  fi
+  [ "$attempt" = 4 ] && { echo "hdiutil failed after $attempt attempts"; exit 1; }
+  echo "hdiutil attempt $attempt failed; retrying"
+  sleep $((attempt * 5))
+done
 ls -lh dist/ASO.dmg
