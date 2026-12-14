@@ -138,7 +138,7 @@ function AppPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-4">
         <AppIcon src={app.icon} name={app.name} size={64} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <h1 className="truncate text-2xl font-semibold">{app.name}</h1>
           <p className="text-sm text-muted-foreground">
             {app.developer} · {app.genre} ·{" "}
@@ -154,6 +154,7 @@ function AppPage() {
         </div>
         {mine ? (
           <CountrySelect
+            className="w-full sm:w-auto"
             value={country}
             onChange={(c) => {
               setCountry(appId, c);
