@@ -91,7 +91,7 @@ struct StoreAppSheet: View {
                 if let app {
                     HStack(spacing: 10) {
                         let isTracked = apps.contains { $0.appId == app.id && $0.country == country }
-                        Button(isTracked ? "Tracked" : "Track as my app") {
+                        Button(isTracked ? "Tracked" : "Track App") {
                             let t = model.addApp(app, country: country)
                             note = "Now tracking \(app.name)"
                             Task { await model.refresh(t, force: true) }

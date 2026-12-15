@@ -167,6 +167,7 @@ extension View {
     @ViewBuilder func sheetFrame(width: CGFloat = 560, height: CGFloat = 640) -> some View {
         #if os(macOS)
         frame(minWidth: width, idealWidth: width, minHeight: height, idealHeight: height)
+            .modifier(DismissOnOutsideClick())
         #else
         presentationDragIndicator(.visible)
         #endif
@@ -180,6 +181,59 @@ extension View {
         background(DS.canvas.ignoresSafeArea())
     }
 }
+
+#if os(macOS)
+/// Mac sheets normally ignore clicks on the window behind them. This closes the
+/// sheet when the window behind it is clicked, as on iPad and the web.
+struct DismissOnOutsideClick: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @State private var box = Box()
+
+    final class Box {
+        weak var window: NSWindow?
+        var monitor: Any?
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background(WindowReader { box.window = $0 })
+            .onAppear {
+                guard box.monitor == nil else { return }
+                let box = self.box
+                let dismiss = self.dismiss
+                box.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+                    guard let sheet = box.window, let parent = sheet.sheetParent,
+                          event.window === parent, sheet.attachedSheet == nil else { return event }
+                    dismiss()
+                    return nil
+                }
+            }
+            .onDisappear {
+                if let m = box.monitor { NSEvent.removeMonitor(m) }
+                box.monitor = nil
+            }
+    }
+}
+
+/// Reports the window a view is in.
+private struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+    func makeNSView(context: Context) -> NSView {
+        let view = ReaderView()
+        view.onWindow = onWindow
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class ReaderView: NSView {
+        var onWindow: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindow?(window)
+        }
+    }
+}
+#endif
 
 struct CardModifier: ViewModifier {
     var padding: CGFloat
