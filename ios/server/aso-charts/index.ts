@@ -93,6 +93,8 @@ async function fetchChart(country: string, chart: Chart, genre: number, pass: Pa
       pass.seen["page error"] = (pass.seen["page error"] ?? 0) + 1;
     }
   }
+  // Apple's iPad Top Free feed is a different list from the App Store's iPad chart: don't mix them.
+  if (chart === "topfreeipad") return null;
   const g = genre ? `/genre=${genre}` : "";
   const url = `https://itunes.apple.com/${country}/rss/${FEED[chart]}/limit=200${g}/json`;
   for (let attempt = 0; attempt < 2 && !pass.stopped; attempt++) {
@@ -255,8 +257,10 @@ async function record(
   let frame = null;
   if (full) {
     const charts = SCOPES.map((s) => results.get(key(s.chart, s.genre)) ?? null);
-    // Complete when every category chart was read in this pass.
-    const complete = categories && SCOPES.every((s, i) => s.genre === 0 || charts[i] !== null);
+    // Complete when every iPhone category chart was read in this pass. iPad Top Free is only read from the
+    // App Store's (rate-limited) chart page, so an unread iPad chart keeps its last order without
+    // holding back the frame.
+    const complete = categories && SCOPES.every((s, i) => s.genre === 0 || s.chart.endsWith("ipad") || charts[i] !== null);
     frame = await saveFrame(db, country, at, charts, complete);
   }
   return { country, categories, charts: jobs.length, read, failed: jobs.length - read, recorded: rows.length, frame };
