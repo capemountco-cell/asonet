@@ -110,7 +110,7 @@ extension AppModel {
     func keywordHistory(_ term: String, country: String, appId: Int, days: Int) async throws -> [KeywordServerClient.HistoryPoint] {
         activeLoads += 1
         defer { activeLoads -= 1 }
-        try await keywordClient.history(term, country: country, appId: appId, days: days)
+        return try await keywordClient.history(term, country: country, appId: appId, days: days)
     }
 
     static func trendsKey(_ term: String, _ country: String, _ range: String) -> String {

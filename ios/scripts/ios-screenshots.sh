@@ -22,7 +22,7 @@ echo "Simulator: $UDID"
 
 xcodebuild build -project ASO.xcodeproj -scheme ASO -configuration Debug \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim \
-  CODE_SIGNING_ALLOWED=NO | tail -n 5
+  CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|\*\* BUILD"
 APP=build/sim/Build/Products/Debug-iphonesimulator/ASO.app
 
 xcrun simctl boot "$UDID" || true

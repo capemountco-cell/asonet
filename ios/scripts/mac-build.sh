@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodebuild build -project ASO.xcodeproj -scheme ASOMac -configuration Release \
   -destination "generic/platform=macOS" -derivedDataPath build/mac \
-  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= | tail -n 20
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 | grep -E "error:|\*\* BUILD|ARCHIVE"
 APP=build/mac/Build/Products/Release/ASO.app
 test -d "$APP"
 codesign --force --deep --sign - "$APP"
