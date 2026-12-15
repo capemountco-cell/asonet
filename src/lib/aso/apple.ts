@@ -1,6 +1,8 @@
 // Apple's public App Store endpoints. All of them send `Access-Control-Allow-Origin: *`, so the web
 // app calls them straight from the browser: no server, no key.
 
+import { tracked } from "./activity";
+
 export type StoreApp = {
   id: number;
   name: string;
@@ -77,7 +79,11 @@ export function toStoreApp(r: any): StoreApp | null {
   };
 }
 
-async function getJSON(url: string, tries = 2): Promise<any> {
+function getJSON(url: string, tries = 2): Promise<any> {
+  return tracked(() => fetchJSON(url, tries));
+}
+
+async function fetchJSON(url: string, tries: number): Promise<any> {
   let last: unknown;
   for (let i = 0; i < tries; i++) {
     try {

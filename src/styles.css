@@ -154,3 +154,21 @@
     color: var(--color-foreground);
   }
 }
+
+/* Loading bar sweep (see LoadingBar in components/aso/ui.tsx). */
+@keyframes aso-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.aso-sweep {
+  animation: aso-sweep 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aso-sweep {
+    animation-duration: 3s;
+  }
+}

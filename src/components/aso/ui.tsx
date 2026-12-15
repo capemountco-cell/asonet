@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { useLoading } from "@/lib/aso/activity";
 import { searchApps, type StoreApp } from "@/lib/aso/apple";
 import { COUNTRIES, flag } from "@/lib/aso/countries";
 import { useSyncState } from "@/lib/aso/workspace";
@@ -219,6 +220,21 @@ const NAV = [
   { to: "/charts", label: "Charts" },
 ] as const;
 
+/** Thin sweeping bar along the bottom of the header while anything is loading. */
+export function LoadingBar() {
+  const loading = useLoading();
+  return (
+    <div
+      role="progressbar"
+      aria-label="Loading"
+      aria-hidden={!loading}
+      className={`pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-primary/15 transition-opacity duration-300 ${loading ? "opacity-100" : "opacity-0"}`}
+    >
+      <div className="aso-sweep h-full w-2/5 rounded-full bg-primary" />
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const sync = useSyncState();
   return (
@@ -256,6 +272,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   : "Sync"}
           </Link>
         </div>
+        <LoadingBar />
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
     </div>

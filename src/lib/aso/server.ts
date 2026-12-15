@@ -1,5 +1,6 @@
 // The ASO server: Supabase edge functions. The publishable key is meant for browsers; paid API keys
 // (SerpApi, SearchApi) stay in the functions' secrets.
+import { tracked } from "./activity";
 import type { Chart } from "./apple";
 
 export const SUPABASE_URL = "https://qxicmbqqyedtggaowvrr.supabase.co";
@@ -15,6 +16,12 @@ export class ServerError extends Error {
 }
 
 async function call<T>(fn: string, body: Record<string, unknown>): Promise<T> {
+  // Background backups don't count as loading.
+  if (fn === "aso-sync") return send<T>(fn, body);
+  return tracked(() => send<T>(fn, body));
+}
+
+async function send<T>(fn: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: PUBLISHABLE_KEY },
