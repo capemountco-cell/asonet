@@ -22,4 +22,24 @@ public struct AppCategory: Hashable, Identifiable, Codable, Sendable {
         .init(id: 6003, name: "Travel"), .init(id: 6002, name: "Utilities"),
         .init(id: 6001, name: "Weather"),
     ]
+
+    /// Games sub-categories, alphabetically. Each has its own top charts.
+    public static let gameSubcategories: [AppCategory] = [
+        .init(id: 7001, name: "Action"), .init(id: 7002, name: "Adventure"), .init(id: 7004, name: "Board"),
+        .init(id: 7005, name: "Card"), .init(id: 7006, name: "Casino"), .init(id: 7003, name: "Casual"),
+        .init(id: 7007, name: "Dice"), .init(id: 7008, name: "Educational"), .init(id: 7009, name: "Family"),
+        .init(id: 7011, name: "Music"), .init(id: 7012, name: "Puzzle"), .init(id: 7013, name: "Racing"),
+        .init(id: 7014, name: "Role Playing"), .init(id: 7015, name: "Simulation"), .init(id: 7016, name: "Sports"),
+        .init(id: 7017, name: "Strategy"), .init(id: 7018, name: "Trivia"), .init(id: 7019, name: "Word"),
+    ]
+
+    public static let gamesId = 6014
+
+    /// Whether this is one of the Games sub-categories.
+    public var isGameSubcategory: Bool { (7000..<8000).contains(id) }
+
+    /// A category or Games sub-category by genre id.
+    public static func find(_ id: Int) -> AppCategory? {
+        all.first { $0.id == id } ?? gameSubcategories.first { $0.id == id }
+    }
 }

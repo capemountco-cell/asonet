@@ -26,7 +26,7 @@ struct ChartOverlayPanel: View {
 
     private var range: ChartRange { model.rankRange }
     private var loadKey: String {
-        "\(apps.map(\.id))-\(countries)-\(kind.rawValue)-\(range.rawValue)"
+        "\(apps.map(\.id))-\(countries)-\(kind.rawValue)-\(range.rawValue)-\(model.chartDevice.rawValue)"
     }
 
     /// One line per app and country.
@@ -83,6 +83,9 @@ struct ChartOverlayPanel: View {
                         Button("Top \(k.title)") { kind = k; userPickedKind = true }
                     }
                 }
+                FilterPill(title: model.chartDevice.title, systemImage: model.chartDevice.systemImage) {
+                    ForEach(ChartDevice.allCases) { d in Button(d.title) { model.chartDevice = d } }
+                }
                 Segments(options: [(false, "Overall"), (true, "Category")], selection: $category)
             }
             Segments(options: ChartRange.allCases.map { ($0, $0.title) }, selection: $model.rankRange)
@@ -116,8 +119,8 @@ struct ChartOverlayPanel: View {
     }
 
     private var emptyText: String {
-        category ? "None of these apps are in the top 100 of their category for this period."
-                 : "None of these apps are in the overall top 100 for this period. Try Category."
+        category ? "None of these apps are in the top \(kind.depth) of their category for this period."
+                 : "None of these apps are in the overall top \(kind.depth) for this period. Try Category."
     }
 
     private func subtitle(_ lines: [OverlaySeries]) -> String {

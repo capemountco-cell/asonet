@@ -19,7 +19,11 @@ struct ExploreView: View {
     }
 
     private var query: String { search.query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var loadKey: String { "\(model.chartKind.rawValue)-\(model.activeMarketCountry)-\(model.chartCategory?.id ?? 0)" }
+    private var loadKey: String {
+        "\(model.chartKind.rawValue)-\(model.activeMarketCountry)-\(model.chartGenreId ?? 0)-\(model.chartDevice.rawValue)"
+    }
+    /// When the shown list was read from Apple (recorded charts only).
+    @State private var readAt: Date?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -135,7 +139,14 @@ struct ExploreView: View {
     private var charts: some View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 14) {
-            Heading("Top charts right now", subtitle: Storefront.forCode(model.activeMarketCountry).name)
+            Heading("Top charts right now", subtitle: subtitle)
+            Picker("Device", selection: $model.chartDevice) {
+                ForEach(ChartDevice.allCases) { d in Label(d.title, systemImage: d.systemImage).tag(d) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.large)
+            .frame(minHeight: DS.minTouch)
+            .accessibilityIdentifier("chartDevice")
             Picker("Chart", selection: $model.chartKind) {
                 ForEach(ChartKind.allCases) { Text($0.title).tag($0) }
             }
@@ -159,6 +170,25 @@ struct ExploreView: View {
             .frame(minHeight: 52)
             .background(DS.card, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DS.border))
+            .onChange(of: model.chartCategory) { _, c in if c?.id != AppCategory.gamesId { model.chartSubcategory = nil } }
+
+            if model.chartCategory?.id == AppCategory.gamesId {
+                HStack(spacing: 12) {
+                    Text("Game type").font(.body).foregroundStyle(DS.textSecondary)
+                    Spacer(minLength: 8)
+                    Picker("Game type", selection: $model.chartSubcategory) {
+                        Text("All games").tag(AppCategory?.none)
+                        ForEach(AppCategory.gameSubcategories) { c in Text(c.name).tag(AppCategory?.some(c)) }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .accessibilityIdentifier("chartSubcategory")
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 52)
+                .background(DS.card, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DS.border))
+            }
 
             if loading && entries.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 220)
@@ -193,13 +223,29 @@ struct ExploreView: View {
         }
     }
 
+    private var subtitle: String {
+        let store = Storefront.forCode(model.activeMarketCountry).name
+        guard let readAt else { return "\(store) · \(model.chartDevice.title)" }
+        return "\(store) · \(model.chartDevice.title) · updated \(readAt.formatted(.relative(presentation: .named)))"
+    }
+
     private func load() async {
         loading = true
         model.activeLoads += 1
         defer { model.activeLoads -= 1 }
         defer { loading = false }
+        let kind = model.chartKind, country = model.activeMarketCountry, genre = model.chartGenreId, device = model.chartDevice
         do {
-            entries = try await model.client.topChart(model.chartKind, country: model.activeMarketCountry, limit: 100, categoryId: model.chartCategory?.id)
+            // The recorded chart runs to #200 for Top Free; Apple's own feed (read live) stops at #100.
+            if let recorded = try? await model.chartClient.chart(country: country, kind: kind, device: device, genreId: genre),
+               recorded.ids.count >= 50,
+               let list = try? await model.client.chartEntries(ids: recorded.ids, country: country), !list.isEmpty {
+                entries = list
+                readAt = recorded.at
+            } else {
+                entries = try await model.client.topChart(kind, country: country, limit: 100, categoryId: genre, device: device)
+                readAt = nil
+            }
             error = nil
         } catch where error.isCancellation {
         } catch {

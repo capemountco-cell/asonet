@@ -176,7 +176,7 @@ function AppPage() {
         <Stat
           label={`Rank today ${flag(country)}`}
           value={where.isLoading ? "…" : rankText(todayRank)}
-          note={todayChart ?? "Not in the top 100"}
+          note={todayChart ?? "Not charting"}
         />
         <Stat
           label="Rating"
@@ -186,7 +186,7 @@ function AppPage() {
         <Stat
           label="Charting in"
           value={where.isLoading ? "…" : `${rows.length} of 174`}
-          note="countries, overall top 100"
+          note="countries, overall charts"
         />
         <Stat
           label="Keyword visibility"

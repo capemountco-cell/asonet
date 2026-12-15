@@ -63,12 +63,17 @@ public enum ChartRange: String, CaseIterable, Codable, Sendable, Identifiable {
 
 extension ChartKind {
     /// Chart name used by the `aso-charts` service.
-    public var serviceName: String {
+    public var serviceName: String { serviceName(for: .iphone) }
+
+    /// "topfree", "topfreeipad", ...
+    public func serviceName(for device: ChartDevice) -> String {
+        let base: String
         switch self {
-        case .topFree: return "topfree"
-        case .topPaid: return "toppaid"
-        case .topGrossing: return "topgrossing"
+        case .topFree: base = "topfree"
+        case .topPaid: base = "toppaid"
+        case .topGrossing: base = "topgrossing"
         }
+        return device == .ipad ? base + "ipad" : base
     }
 }
 
@@ -218,9 +223,29 @@ public struct ChartRankClient: Sendable {
         _ = try await send(WatchBody(apps: Array(apps.prefix(50))))
     }
 
-    public func history(appId: Int, country: String, chart: ChartKind, range: ChartRange, genreId: Int?) async throws -> ChartRankHistory {
-        let r = try await send(HistoryBody(appId: appId, country: country, chart: chart.serviceName, range: range.rawValue, genreId: genreId))
+    public func history(appId: Int, country: String, chart: ChartKind, device: ChartDevice = .iphone, range: ChartRange,
+                        genreId: Int?) async throws -> ChartRankHistory {
+        let r = try await send(HistoryBody(appId: appId, country: country, chart: chart.serviceName(for: device), range: range.rawValue, genreId: genreId))
         return Self.history(from: r, range: range)
+    }
+
+    struct ChartBody: Encodable { var action = "chart"; var country: String; var chart: String; var genreId: Int? }
+
+    /// The latest recorded chart (app ids in rank order, to #200 for Top Free) and when it was read.
+    /// Empty when the storefront or chart isn't recorded.
+    public func chart(country: String, kind: ChartKind, device: ChartDevice = .iphone, genreId: Int? = nil) async throws -> (ids: [Int], at: Date?) {
+        var request = try makeRequest(ChartBody(country: country, chart: kind.serviceName(for: device), genreId: genreId))
+        request.timeoutInterval = 20
+        let (data, _) = try await session.data(for: request)
+        return try Self.decodeChart(data)
+    }
+
+    /// Decodes a raw `chart` reply (exposed for tests).
+    public static func decodeChart(_ data: Data) throws -> (ids: [Int], at: Date?) {
+        struct ChartReply: Decodable { var ok: Bool; var error: String?; var ids: [Int]?; var at: Date? }
+        let r = try ChartRankHistory.decoder.decode(ChartReply.self, from: data)
+        guard r.ok else { throw ChartError.server(r.error ?? "Chart is unavailable right now.") }
+        return (r.ids ?? [], r.at)
     }
 
     static func history(from r: Reply, range: ChartRange) -> ChartRankHistory {
@@ -266,10 +291,24 @@ public struct CountryRanks: Codable, Hashable, Sendable {
     public var topfree: Int?
     public var toppaid: Int?
     public var topgrossing: Int?
+    public var topfreeipad: Int?
+    public var toppaidipad: Int?
+    public var topgrossingipad: Int?
     public var category: Category?
 
-    public init(topfree: Int? = nil, toppaid: Int? = nil, topgrossing: Int? = nil, category: Category? = nil) {
+    public init(topfree: Int? = nil, toppaid: Int? = nil, topgrossing: Int? = nil, category: Category? = nil,
+                topfreeipad: Int? = nil, toppaidipad: Int? = nil, topgrossingipad: Int? = nil) {
         self.topfree = topfree; self.toppaid = toppaid; self.topgrossing = topgrossing; self.category = category
+        self.topfreeipad = topfreeipad; self.toppaidipad = toppaidipad; self.topgrossingipad = topgrossingipad
+    }
+
+    /// Position in the iPad chart of this kind.
+    public func ipadRank(_ kind: ChartKind) -> Int? {
+        switch kind {
+        case .topFree: return topfreeipad
+        case .topPaid: return toppaidipad
+        case .topGrossing: return topgrossingipad
+        }
     }
 
     public func rank(_ kind: ChartKind) -> Int? {

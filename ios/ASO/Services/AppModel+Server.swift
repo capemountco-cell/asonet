@@ -58,7 +58,7 @@ extension AppModel {
     }
 
     func cachedOverlay(_ appId: Int, country: String, kind: ChartKind, range: ChartRange) -> ChartRankHistory? {
-        overlayHistories[Self.overlayKey(appId, country, kind, range)]
+        overlayHistories[Self.overlayKey(appId, country, kind, range) + "-\(chartDevice.rawValue)"]
     }
 
     /// Chart history for any app. Registers its category with the recorder first so
@@ -70,8 +70,9 @@ extension AppModel {
         if let genreId {
             try? await chartClient.watch([.init(appId: appId, country: country, genreId: genreId)])
         }
-        let h = try await chartClient.history(appId: appId, country: country, chart: kind, range: range, genreId: genreId)
-        overlayHistories[Self.overlayKey(appId, country, kind, range)] = h
+        let device = chartDevice
+        let h = try await chartClient.history(appId: appId, country: country, chart: kind, device: device, range: range, genreId: genreId)
+        overlayHistories[Self.overlayKey(appId, country, kind, range) + "-\(device.rawValue)"] = h
         return h
     }
 

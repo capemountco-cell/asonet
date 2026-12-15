@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types --test ios/server/aso-charts/frames.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appIdsFromFeed, decode, encodeDelta, encodeKeyframe, type Frame, fromHex, pack, ranksFrom, sameFrame, SCOPES, scopeIndex, toHex, unpack } from "./frames.ts";
+import { appIdsFromChartPage, appIdsFromFeed, CATEGORY_GENRES, chartPageURL, decode, encodeDelta, encodeKeyframe, type Frame, fromHex, pack, ranksFrom, sameFrame, SCOPES, scopeIndex, toHex, unpack } from "./frames.ts";
 
 function sample(seed: number): Frame {
   let x = seed;
@@ -68,4 +68,49 @@ test("app ids come out of a feed in chart order, skipping category ids", () => {
   assert.deepEqual(appIdsFromFeed(feed.replaceAll('","im:bundleId"', '", "im:bundleId"')), [3, 1, 2]);
   assert.deepEqual(appIdsFromFeed(JSON.stringify({ feed: { entry: { id: { attributes: { "im:id": "9" } } } } })), [9]);
   assert.deepEqual(appIdsFromFeed(JSON.stringify({ feed: {} })), []);
+});
+
+test("layout: the original 78 iPhone scopes come first, then Games sub-categories and iPad", () => {
+  assert.equal(SCOPES.length, 78 + 3 * 18 + 3 * (1 + CATEGORY_GENRES.length));
+  assert.equal(scopeIndex("topfree", 0), 0);
+  assert.equal(scopeIndex("topgrossing", 6027), 77);
+  assert.equal(scopeIndex("topfree", 7001), 78);
+  assert.ok(scopeIndex("topgrossingipad", 7019) === SCOPES.length - 1);
+});
+
+test("frames stored before the new layout still decode, with the new scopes empty", async () => {
+  const old: number[] = [];
+  for (let s = 0; s < 78; s++) old.push(2, s * 10 + 1, s * 10 + 2);
+  const frame = decode(Int32Array.from(old), null);
+  assert.equal(frame.length, SCOPES.length);
+  assert.deepEqual(frame[77], [771, 772]);
+  assert.deepEqual(frame[78], []);
+  // A new frame stored as a delta against an old keyframe round-trips.
+  const next = frame.map((s, i) => (i === 100 ? [5, 6, 7] : s));
+  const back = decode(await unpack(await pack(encodeDelta(next, frame))), frame);
+  assert.ok(sameFrame(back, next));
+});
+
+test("App Store chart pages give the top free list to #200", () => {
+  const items = Array.from({ length: 25 }, (_, i) => ({ adamId: String(1000 + i) }));
+  const rest = Array.from({ length: 175 }, (_, i) => ({ id: String(2000 + i), type: "apps" }));
+  const data = { data: [{ data: { segments: [
+    { chart: "top-free", shelves: [{ items }], nextPage: { remainingContent: rest } },
+    { chart: "top-paid", shelves: [{ items: [{ adamId: "9" }] }] },
+  ] } }] };
+  const html = `<html><script type="application/json" id="serialized-server-data">${JSON.stringify(data)}</script></html>`;
+  const ids = appIdsFromChartPage(html);
+  assert.equal(ids.length, 200);
+  assert.equal(ids[0], 1000);
+  assert.equal(ids[25], 2000);
+  assert.deepEqual(appIdsFromChartPage("<html>nothing</html>"), []);
+  assert.equal(chartPageURL("gb", "topfreeipad", 0), "https://apps.apple.com/gb/charts/ipad/top-free-apps/36");
+  assert.equal(chartPageURL("us", "topfree", 7012), "https://apps.apple.com/us/charts/iphone/top-free-apps/7012");
+});
+
+test("chart page parser reads a real App Store page", async () => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const p = process.env.ASO_CHART_PAGE;
+  if (!p || !existsSync(p)) return;
+  assert.equal(appIdsFromChartPage(readFileSync(p, "utf8")).length, 200);
 });

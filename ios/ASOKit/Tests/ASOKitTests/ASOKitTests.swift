@@ -365,3 +365,47 @@ final class ServerDataTests: XCTestCase {
         XCTAssertEqual(v.keywords.first?.position, 3)
     }
 }
+
+final class ChartDepthTests: XCTestCase {
+    func testDeviceNames() {
+        XCTAssertEqual(ChartKind.topFree.serviceName(for: .ipad), "topfreeipad")
+        XCTAssertEqual(ChartKind.topGrossing.serviceName(for: .iphone), "topgrossing")
+        XCTAssertEqual(ChartKind.topPaid.feedName(for: .ipad), "toppaidipadapplications")
+        XCTAssertTrue(AppStoreClient.chartURL(.topFree, country: "us", categoryId: 7012, device: .ipad).absoluteString
+            .hasSuffix("/us/rss/topfreeipadapplications/limit=100/genre=7012/json"))
+        XCTAssertEqual(ChartKind.topFree.depth, 200)
+        XCTAssertEqual(ChartKind.topPaid.depth, 100)
+    }
+
+    func testGameSubcategories() {
+        XCTAssertEqual(AppCategory.gameSubcategories.count, 18)
+        XCTAssertEqual(AppCategory.find(7012)?.name, "Puzzle")
+        XCTAssertTrue(AppCategory.find(7012)!.isGameSubcategory)
+        XCTAssertEqual(AppCategory.find(6014)?.name, "Games")
+        XCTAssertFalse(AppCategory.find(6014)!.isGameSubcategory)
+    }
+
+    func testDecodeChartAndRank() throws {
+        let ids = (1...200).map { 1000 + $0 }
+        let json = #"{"ok":true,"ids":\#(ids),"at":"2026-12-15T17:51:30.24+00:00","recorded":true}"#
+        let r = try ChartRankClient.decodeChart(Data(json.utf8))
+        XCTAssertEqual(r.ids.count, 200)
+        XCTAssertNotNil(r.at)
+        // An app at #140 keeps its rank even when an earlier id has no lookup result.
+        var apps: [Int: StoreApp] = [:]
+        for id in ids where id != 1005 {
+            apps[id] = StoreApp(id: id, name: "App \(id)", developer: "Dev")
+        }
+        let entries = ChartEntry.ranked(ids: ids, apps: apps)
+        XCTAssertEqual(entries.count, 199)
+        XCTAssertEqual(entries.first { $0.id == 1140 }?.rank, 140)
+        XCTAssertEqual(entries.last?.rank, 200)
+    }
+
+    func testWhereDecodesIpad() throws {
+        let json = #"{"ok":true,"at":null,"apps":{"42":{"us":{"topfree":3,"topfreeipad":140}}}}"#
+        let r = try ChartRankClient.decodeWhere(Data(json.utf8))
+        XCTAssertEqual(r[42]?["us"]?.ipadRank(.topFree), 140)
+        XCTAssertEqual(r[42]?["us"]?.rank(.topFree), 3)
+    }
+}

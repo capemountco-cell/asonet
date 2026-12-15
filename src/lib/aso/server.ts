@@ -1,7 +1,7 @@
 // The ASO server: Supabase edge functions. The publishable key is meant for browsers; paid API keys
 // (SerpApi, SearchApi) stay in the functions' secrets.
 import { tracked } from "./activity";
-import type { Chart } from "./apple";
+import { serviceChart, type Chart, type Device } from "./apple";
 
 export const SUPABASE_URL = "https://qxicmbqqyedtggaowvrr.supabase.co";
 export const PUBLISHABLE_KEY = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M";
@@ -61,14 +61,29 @@ export const chartHistory = (
   chart: Chart,
   range: Range,
   genreId?: number | null,
+  device: Device = "iphone",
 ) =>
   call<History>("aso-charts", {
     action: "history",
     appId,
     country,
-    chart,
+    chart: serviceChart(chart, device),
     range,
     genreId: genreId ?? undefined,
+  });
+
+/** The latest recorded chart: app ids in rank order (to #200 for Top Free) and when it was read. */
+export const recordedChart = (
+  country: string,
+  chart: Chart,
+  genreId = 0,
+  device: Device = "iphone",
+) =>
+  call<{ ids: number[]; at: string | null }>("aso-charts", {
+    action: "chart",
+    country,
+    chart: serviceChart(chart, device),
+    genreId,
   });
 
 export type Where = Record<
@@ -77,6 +92,9 @@ export type Where = Record<
     topfree?: number;
     toppaid?: number;
     topgrossing?: number;
+    topfreeipad?: number;
+    toppaidipad?: number;
+    topgrossingipad?: number;
     category?: Partial<Record<Chart, number>>;
   }
 >;

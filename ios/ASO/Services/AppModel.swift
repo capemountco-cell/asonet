@@ -101,6 +101,12 @@ final class AppModel {
     var marketCountry = ""
     var activeMarketCountry: String { marketCountry.isEmpty ? defaultCountry : marketCountry }
     var chartCategory: AppCategory?
+    /// Games sub-category picked in Charts (only while the category is Games).
+    var chartSubcategory: AppCategory?
+    /// iPhone or iPad charts, shared by Charts, rank history and overlays.
+    var chartDevice: ChartDevice = .iphone
+    /// Genre the Charts list shows: the Games sub-category if one is picked, else the category.
+    var chartGenreId: Int? { chartSubcategory?.id ?? chartCategory?.id }
     /// Time window last picked on an app's Chart ranks tab (shared across apps).
     var rankRange: ChartRange = .h24
     /// Keywords screen filter: nil = all apps.
@@ -307,19 +313,27 @@ final class AppModel {
     func loadChartHistory(_ app: TrackedApp, kind: ChartKind, range: ChartRange) async throws -> ChartRankHistory {
         activeLoads += 1
         defer { activeLoads -= 1 }
-        let h = try await chartClient.history(appId: app.appId, country: app.country, chart: kind, range: range, genreId: app.genreId)
-        chartHistories[Self.chartKey(app, kind, range)] = h
+        let device = chartDevice
+        let h = try await chartClient.history(appId: app.appId, country: app.country, chart: kind, device: device, range: range, genreId: app.genreId)
+        chartHistories[Self.chartKey(app, kind, range) + "-\(device.rawValue)"] = h
         return h
     }
 
     func cachedChartHistory(_ app: TrackedApp, kind: ChartKind, range: ChartRange) -> ChartRankHistory? {
-        chartHistories[Self.chartKey(app, kind, range)]
+        chartHistories[Self.chartKey(app, kind, range) + "-\(chartDevice.rawValue)"]
     }
 
     /// Opens Top Charts on the given chart and category.
     func showChart(_ kind: ChartKind, categoryId: Int?, country: String) {
         chartKind = kind
-        chartCategory = categoryId.flatMap { id in AppCategory.all.first { $0.id == id } }
+        let found = categoryId.flatMap(AppCategory.find)
+        if let found, found.isGameSubcategory {
+            chartCategory = AppCategory.all.first { $0.id == AppCategory.gamesId }
+            chartSubcategory = found
+        } else {
+            chartCategory = found
+            chartSubcategory = nil
+        }
         marketCountry = country == defaultCountry ? "" : country
         section = .charts
         sidebarApp = nil

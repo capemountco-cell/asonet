@@ -16,6 +16,7 @@ struct LaunchOptions: Equatable {
     var chartKind: String?
     var chartCategory: Int?
     var chartRange: String?
+    var chartDevice: String?
     var country: String?
     var appearance: String?
     var darkTheme: String?
@@ -43,6 +44,7 @@ struct LaunchOptions: Equatable {
         o.chartKind = value("chartKind")
         o.chartCategory = value("chartCategory").flatMap(Int.init)
         o.chartRange = value("chartRange")
+        o.chartDevice = value("chartDevice")
         o.country = value("country")
         o.appearance = value("appearance")
         o.darkTheme = value("darkTheme")
@@ -65,7 +67,15 @@ extension AppModel {
         if let kind = o.chartKind, let k = ChartKind.allCases.first(where: { $0.title.lowercased() == kind.lowercased() || $0.rawValue == kind }) {
             chartKind = k
         }
-        if let cat = o.chartCategory { chartCategory = AppCategory.all.first { $0.id == cat } }
+        if let cat = o.chartCategory, let found = AppCategory.find(cat) {
+            if found.isGameSubcategory {
+                chartCategory = AppCategory.all.first { $0.id == AppCategory.gamesId }
+                chartSubcategory = found
+            } else {
+                chartCategory = found
+            }
+        }
+        if let d = o.chartDevice.flatMap(ChartDevice.init(rawValue:)) { chartDevice = d }
         if let r = o.chartRange.flatMap({ ChartRange(rawValue: $0.lowercased()) }) { rankRange = r }
 
         if !o.seedApps.isEmpty {

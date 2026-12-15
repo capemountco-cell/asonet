@@ -71,6 +71,8 @@ tour() { # prefix
   shoot "${p}07-charts" charts 8
   shoot "${p}07b-charts-end" charts-end 10
   shoot "${p}08-charts-grossing-books" charts 8 -chartKind grossing -chartCategory 6018
+  shoot "${p}08b-charts-ipad" charts 10 -chartDevice ipad
+  shoot "${p}08c-charts-games-puzzle" charts 10 -chartCategory 7012
   shoot "${p}09-search-term" research-result 14 -research "habit tracker"
   shoot "${p}10-full-history" app-rankings 8
   shoot "${p}11-competitors" app-competitors 6

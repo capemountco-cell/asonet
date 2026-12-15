@@ -105,7 +105,7 @@ struct AppView: View {
         return HStack(alignment: .top, spacing: 0) {
             MiniStat(label: head.map { "Top \($0.kind.title)" } ?? "Chart rank",
                      value: head.map { "#\($0.rank)" } ?? "–",
-                     unit: categoryRank.map { "#\($0) in category" } ?? (head == nil ? "not in top 100" : "today"))
+                     unit: categoryRank.map { "#\($0) in category" } ?? (head == nil ? "not charting" : "today"))
             MiniStat(label: "Rating", value: app.rating.map { String(format: "%.1f★", $0) } ?? "–",
                      unit: app.ratingCount.map { "\($0.formatted(.number.notation(.compactName))) ratings" })
             MiniStat(label: "Charting in", value: reach.map { "\($0)" } ?? "…", unit: "of 174 countries")
@@ -159,7 +159,7 @@ struct AppView: View {
             if model.countryRanks[app.appId] == nil {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 60)
             } else if rows.isEmpty {
-                Text("\(app.name) isn't in a top 100 chart in any country right now.")
+                Text("\(app.name) isn't in a top chart in any country right now.")
                     .font(.subheadline).foregroundStyle(DS.textSecondary)
             } else {
                 VStack(spacing: 0) {
