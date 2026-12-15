@@ -45,6 +45,7 @@ struct ChartRanksSection: View {
         do {
             try await model.loadChartHistory(app, kind: chart, range: range)
             error = nil
+        } catch where error.isCancellation {
         } catch {
             self.error = "Couldn't load chart history. \(error.localizedDescription)"
         }

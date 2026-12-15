@@ -102,8 +102,10 @@ struct ChartOverlayPanel: View {
         defer { loading = false }
         for app in apps {
             for c in countries where model.cachedOverlay(app.id, country: c, kind: kind, range: range) == nil {
+                if Task.isCancelled { return }
                 do { try await model.loadOverlay(app.id, country: c, kind: kind, range: range, genreId: app.genreId) }
-                catch { self.error = error.localizedDescription }
+                catch where !error.isCancellation { self.error = error.localizedDescription }
+                catch {}
             }
         }
     }
@@ -177,6 +179,7 @@ struct KeywordOverlayPanel: View {
             histories = found
             message = nil
             if model.cachedTrends(t, country: country) == nil { _ = try? await model.loadTrends(t, country: country) }
+        } catch where error.isCancellation {
         } catch {
             message = AppModel.keywordMessage(error)
         }

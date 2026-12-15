@@ -196,7 +196,7 @@ struct KeywordDetailView: View {
             serpError = nil
             model.record(results: serp, for: keyword, in: app)
             model.save()
-        } catch { serpError = error.localizedDescription }
+        } catch where !error.isCancellation { serpError = error.localizedDescription } catch {}
     }
 
     private func check() async {

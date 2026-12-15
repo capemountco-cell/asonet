@@ -238,6 +238,7 @@ struct ReviewsSection: View {
         do {
             reviews = try await model.client.reviews(appId: app.appId, country: app.country)
             error = nil
+        } catch where error.isCancellation {
         } catch {
             self.error = error.localizedDescription
         }

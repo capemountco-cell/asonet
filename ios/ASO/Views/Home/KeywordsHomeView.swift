@@ -151,7 +151,7 @@ struct KeywordsHomeView: View {
     private func loadServer(_ app: TrackedApp) async {
         if model.keywordStatus == nil { await model.loadKeywordStatus() }
         guard model.hasKeywordKey, !app.keywords.isEmpty else { return }
-        do { try await model.loadVisibility(app); visibilityError = nil } catch { visibilityError = AppModel.keywordMessage(error) }
+        do { try await model.loadVisibility(app); visibilityError = nil } catch where !error.isCancellation { visibilityError = AppModel.keywordMessage(error) } catch {}
         for k in app.sortedKeywords.prefix(20) where model.cachedTrends(k.term, country: app.country) == nil {
             _ = try? await model.loadTrends(k.term, country: app.country)
         }

@@ -142,3 +142,14 @@ extension AppModel {
         }
     }
 }
+
+extension Error {
+    /// True for a request that was cancelled because the screen moved on (a new
+    /// chart, range or country was picked). These are never shown as errors.
+    var isCancellation: Bool {
+        if self is CancellationError { return true }
+        if let u = self as? URLError, u.code == .cancelled { return true }
+        let ns = self as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
+}
