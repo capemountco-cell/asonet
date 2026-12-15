@@ -22,6 +22,7 @@ struct ExploreView: View {
     private var loadKey: String { "\(model.chartKind.rawValue)-\(model.activeMarketCountry)-\(model.chartCategory?.id ?? 0)" }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 MacPageTitle(title: "Charts")
@@ -39,8 +40,18 @@ struct ExploreView: View {
         .largeTitle()
         .shellToolbar()
         .refreshable { await load() }
-        .task(id: loadKey) { shown = 25; await load() }
+        .task(id: loadKey) {
+            shown = 25
+            await load()
+            // Screenshot tour: keep scrolling to the bottom so each loader row pulls in the next 25.
+            guard model.scrollChartsToEnd else { return }
+            for _ in 0..<6 {
+                try? await Task.sleep(for: .milliseconds(700))
+                withAnimation { proxy.scrollTo("chartFooter", anchor: .bottom) }
+            }
+        }
         .sheet(item: $preview) { p in StoreAppSheet(appId: p.id, country: model.activeMarketCountry, rank: p.rank) }
+        }
     }
 
     // MARK: Search
@@ -147,7 +158,8 @@ struct ExploreView: View {
             } else if let error, entries.isEmpty {
                 ErrorNote(message: error) { Task { await load() } }
             } else {
-                VStack(spacing: 0) {
+                // Lazy, so the loader row below only appears (and loads the next 25) when scrolled to.
+                LazyVStack(spacing: 0) {
                     ForEach(entries.prefix(shown)) { entry in
                         Button { preview = Preview(id: entry.id, rank: entry.rank) } label: {
                             ChartRow(entry: entry, tracked: apps.contains { $0.appId == entry.id })
@@ -156,14 +168,17 @@ struct ExploreView: View {
                         .accessibilityIdentifier("chartRow")
                         if entry.id != entries.prefix(shown).last?.id { Divider().padding(.leading, 96) }
                     }
+                    Divider().id("chartFooter")
                     if entries.count > shown {
-                        Divider()
-                        Button("Show more") { withAnimation { shown += 25 } }
-                            .font(.body.weight(.semibold))
+                        // Auto load: the next 25 appear as soon as this row scrolls into view.
+                        ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 52)
-                            .contentShape(Rectangle())
-                            .buttonStyle(.plain)
-                            .foregroundStyle(DS.accent)
+                            .onAppear { shown = min(shown + 25, entries.count) }
+                            .accessibilityLabel("Loading more apps")
+                    } else {
+                        Text("That's the top \(entries.count)")
+                            .font(.footnote).foregroundStyle(DS.textSecondary)
+                            .frame(maxWidth: .infinity, minHeight: 52)
                     }
                 }
                 .card(padding: 0)

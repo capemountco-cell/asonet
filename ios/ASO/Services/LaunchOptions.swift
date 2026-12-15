@@ -131,6 +131,7 @@ extension AppModel {
             compareMetric = "keyword"
         case "keywords": section = .keywords
         case "explore", "charts": section = .charts
+        case "charts-end": section = .charts; scrollChartsToEnd = true
         case "settings": showSettings = true
         case "countries":
             section = .apps

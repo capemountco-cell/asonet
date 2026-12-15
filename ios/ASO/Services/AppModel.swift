@@ -133,6 +133,8 @@ final class AppModel {
         }
     }
     /// Pinned apps ("appId|country"), first pinned first. Shown above the rest on My apps.
+    /// Screenshot tour only: scroll the chart to its end so auto loading shows.
+    var scrollChartsToEnd = false
     /// Light, dark or follow the device.
     var appearance: AppearanceMode {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance) }

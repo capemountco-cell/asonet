@@ -66,6 +66,7 @@ shoot 04d-saved-views compare-saved 10
 shoot 05-keywords keywords 14
 shoot 06-search-detail keyword 14
 shoot 07-charts charts 10
+shoot 07b-charts-end charts-end 12
 shoot 08-search-term research-result 16 -research "habit tracker"
 shoot 09-full-history app-rankings 10 -chartRange 72h
 shoot 10-competitors app-competitors 8
