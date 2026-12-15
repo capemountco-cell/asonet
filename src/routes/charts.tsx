@@ -186,7 +186,9 @@ function Charts() {
         ))}
       </ol>
       {rows && rows.length > 0 && (
-        <p className="text-center text-xs text-muted-foreground">That's the top {rows.at(-1)?.rank}.</p>
+        <p className="text-center text-xs text-muted-foreground">
+          That's the top {rows.at(-1)?.rank}.
+        </p>
       )}
     </div>
   );
