@@ -59,6 +59,9 @@ shoot 02-app app 14
 shoot 02b-app-month app 14 -chartRange 30d
 shoot 03-compare compare 14
 shoot 04-compare-search compare-keyword 16
+shoot 04b-compare-reset compare-reset 10
+shoot 04c-compare-save compare-save 10
+shoot 04d-saved-views compare-saved 10
 shoot 05-keywords keywords 14
 shoot 06-search-detail keyword 14
 shoot 07-charts charts 10

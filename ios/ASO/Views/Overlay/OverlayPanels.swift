@@ -10,6 +10,11 @@ struct ChartOverlayPanel: View {
     /// Chart to open on (for example the one the app ranks best in).
     var initialKind: ChartKind?
     var onRemove: ((OverlayApp) -> Void)?
+    /// Chart and Overall/Category to restore from a saved view (wins over initialKind).
+    var savedKind: ChartKind? = nil
+    var savedCategory: Bool? = nil
+    /// Told whenever the chart or Overall/Category changes, so the screen can save them.
+    var onSettingsChange: ((ChartKind, Bool) -> Void)? = nil
 
     @State private var kind: ChartKind = .topFree
     @State private var userPickedKind = false
@@ -86,8 +91,15 @@ struct ChartOverlayPanel: View {
         .card(padding: 16)
         .animation(.easeInOut(duration: 0.25), value: loading)
         .onAppear {
-            if !userPickedKind, let initialKind { kind = initialKind }
+            if let savedKind {
+                kind = savedKind
+                userPickedKind = true
+            } else if !userPickedKind, let initialKind { kind = initialKind }
+            if let savedCategory { category = savedCategory }
+            onSettingsChange?(kind, category)
         }
+        .onChange(of: kind) { _, k in onSettingsChange?(k, category) }
+        .onChange(of: category) { _, c in onSettingsChange?(kind, c) }
         .onChange(of: initialKind) { _, newKind in
             // The best chart is known once country ranks load; follow it until the user picks one.
             if !userPickedKind, let newKind { kind = newKind }

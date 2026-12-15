@@ -1,7 +1,7 @@
 // The two overlay charts: top-chart rank and keyword rank, each for any number of apps (and, for
 // chart ranks, any number of countries) drawn on one set of axes.
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { CHART_LABEL, genreName, type Chart } from "@/lib/aso/apple";
 import { countryName } from "@/lib/aso/countries";
@@ -48,22 +48,40 @@ async function historyFor(app: OverlayApp, country: string, chart: Chart, range:
   return chartHistory(app.id, country, chart, range, app.genreId);
 }
 
+export type ChartSettings = { chart: Chart; scope: "overall" | "category"; range: Range };
+
 export function ChartRankOverlay({
   apps,
   countries,
   onRemoveApp,
   onRemoveCountry,
   extra,
+  initial,
+  onSettingsChange,
 }: {
   apps: OverlayApp[];
   countries: string[];
   onRemoveApp?: (id: number) => void;
   onRemoveCountry?: (c: string) => void;
   extra?: React.ReactNode;
+  /** Chart, scope and range to open on (a saved view). Remount with a new key to apply again. */
+  initial?:
+    | {
+        chart?: Chart | undefined;
+        scope?: ChartSettings["scope"] | undefined;
+        range?: Range | undefined;
+      }
+    | undefined;
+  /** Told whenever the chart, scope or range changes, so the page can save them. */
+  onSettingsChange?: ((s: ChartSettings) => void) | undefined;
 }) {
-  const [chart, setChart] = useState<Chart>("topfree");
-  const [scope, setScope] = useState<"overall" | "category">("overall");
-  const [range, setRange] = useState<Range>("7d");
+  const [chart, setChart] = useState<Chart>(initial?.chart ?? "topfree");
+  const [scope, setScope] = useState<"overall" | "category">(initial?.scope ?? "overall");
+  const [range, setRange] = useState<Range>(initial?.range ?? "7d");
+  useEffect(() => {
+    onSettingsChange?.({ chart, scope, range });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report changes only
+  }, [chart, scope, range]);
   const pairs = apps.flatMap((a) => countries.map((c) => ({ a, c })));
   const results = useQueries({
     queries: pairs.map(({ a, c }) => ({

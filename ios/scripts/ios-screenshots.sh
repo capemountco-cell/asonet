@@ -62,6 +62,9 @@ tour() { # prefix
   shoot "${p}02b-app-week" app 12 -chartRange 7d
   shoot "${p}03-compare" compare 12
   shoot "${p}04-compare-search" compare-keyword 14
+  shoot "${p}04b-compare-reset" compare-reset 8
+  shoot "${p}04c-compare-save" compare-save 8
+  shoot "${p}04d-saved-views" compare-saved 8
   shoot "${p}05-keywords" keywords 12
   shoot "${p}06-search-detail" keyword 12
   shoot "${p}07-charts" charts 8

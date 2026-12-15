@@ -126,11 +126,21 @@ final class AppModel {
     var recentSearches: [String] {
         didSet { UserDefaults.standard.set(recentSearches, forKey: Keys.recent) }
     }
+    /// Compare screens saved under a label, newest first. Kept on the device and in the backup.
+    var savedViews: [SavedCompareView] {
+        didSet {
+            if let data = try? WorkspaceBackup.encoder.encode(savedViews) { UserDefaults.standard.set(data, forKey: Keys.savedViews) }
+        }
+    }
+    /// A saved view to load into Compare the next time it appears.
+    var pendingCompareView: SavedCompareView?
+    /// One-off action for the Compare screen from a launch option: "saved", "save" or "reset".
+    var compareAction: String?
     private(set) var identity: DeviceIdentity
 
     private enum Keys {
         static let country = "aso.country", onboarded = "aso.onboarded", autoBackup = "aso.autoBackup"
-        static let lastBackup = "aso.lastBackup", recent = "aso.recentSearches"
+        static let lastBackup = "aso.lastBackup", recent = "aso.recentSearches", savedViews = "aso.compareViews"
     }
 
     init(context: ModelContext, client: AppStoreClient = .shared, defaults: UserDefaults = .standard, identity: DeviceIdentity? = nil) {
@@ -141,6 +151,7 @@ final class AppModel {
         autoBackup = defaults.object(forKey: Keys.autoBackup) as? Bool ?? true
         lastBackup = defaults.object(forKey: Keys.lastBackup) as? Date
         recentSearches = defaults.stringArray(forKey: Keys.recent) ?? []
+        savedViews = defaults.data(forKey: Keys.savedViews).flatMap { try? WorkspaceBackup.decoder.decode([SavedCompareView].self, from: $0) } ?? []
         self.identity = identity ?? DeviceIdentity.loadOrCreate()
     }
 
@@ -498,12 +509,13 @@ final class AppModel {
                         competitorPositions: Dictionary(uniqueKeysWithValues: k.competitorPositions.map { (String($0.key), $0.value) }),
                         snapshots: k.sortedSnapshots.map { .init(date: $0.date, position: $0.position) })
                 })
-        })
+        }, compareViews: savedViews)
     }
 
     /// Replaces local data with a backup. Competitor names are re-fetched lazily.
     func importBackup(_ backup: WorkspaceBackup) {
         deleteAll()
+        if let views = backup.compareViews { savedViews = views }
         for a in backup.apps {
             let stub = StoreApp(id: a.appId, name: a.name, developer: a.developer, iconURL: a.iconURL.flatMap(URL.init(string:)))
             let app = TrackedApp(app: stub, country: a.country)

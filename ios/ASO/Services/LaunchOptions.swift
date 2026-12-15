@@ -90,12 +90,33 @@ extension AppModel {
         route(to: o)
     }
 
+    /// Two labelled views built from the tracked apps, for the screenshot tour.
+    private func seedSampleViews() {
+        guard savedViews.isEmpty, let first = apps().first else { return }
+        let mine = apps().map { SavedCompareView.App(id: $0.appId, name: $0.name, iconURL: $0.iconURLString, genreId: $0.genreId) }
+        let rivals = first.competitors.map { SavedCompareView.App(id: $0.id, name: $0.name, iconURL: $0.iconURL, genreId: first.genreId) }
+        let all = Array((mine + rivals).prefix(6))
+        saveView(SavedCompareView(label: "\(first.name) vs rivals — Top Free", savedAt: Date().addingTimeInterval(-3 * 86_400), metric: "chart",
+                                  country: first.country, chartKind: "topFree", category: true, range: "30d", apps: all))
+        if let term = first.sortedKeywords.first?.term {
+            saveView(SavedCompareView(label: "Search: \(term)", savedAt: Date().addingTimeInterval(-86_400), metric: "keyword",
+                                      country: first.country, term: term, apps: Array(all.prefix(4))))
+        }
+        saveView(SavedCompareView(label: "Weekly check-in", metric: "chart", country: first.country,
+                                  extraCountries: first.country == "gb" ? ["us"] : ["gb"], chartKind: "topGrossing", category: false,
+                                  range: "7d", apps: Array(all.prefix(3))))
+    }
+
     private func route(to o: LaunchOptions) {
         guard let screen = o.screen else { return }
         let first = apps().first
         switch screen {
         case "today", "overview", "apps": section = .apps
         case "compare": section = .compare
+        case "compare-saved", "compare-save", "compare-reset":
+            seedSampleViews()
+            section = .compare
+            compareAction = String(screen.dropFirst("compare-".count))
         case "compare-keyword":
             section = .compare
             compareMetric = "keyword"

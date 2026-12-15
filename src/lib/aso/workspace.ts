@@ -31,7 +31,27 @@ export type WorkspaceApp = {
   /** Web only (ignored by the iOS decoder): Apple's primary genre, for category charts. */
   genreId?: number | null;
 };
-export type Workspace = { version: 1; exportedAt: string; apps: WorkspaceApp[] };
+/** A Compare screen saved under a label (SavedCompareView in the iOS app). Values follow iOS:
+ * metric "chart" | "keyword", chartKind "topFree" | "topPaid" | "topGrossing", range "7d" etc. */
+export type SavedView = {
+  id: string;
+  label: string;
+  savedAt: string;
+  metric: "chart" | "keyword";
+  country: string;
+  extraCountries: string[];
+  term?: string | null;
+  chartKind?: string | null;
+  category?: boolean | null;
+  range?: string | null;
+  apps: { id: number; name: string; iconURL?: string | null; genreId?: number | null }[];
+};
+export type Workspace = {
+  version: 1;
+  exportedAt: string;
+  apps: WorkspaceApp[];
+  compareViews?: SavedView[];
+};
 
 const KEY = "aso.workspace.v1";
 const DEVICE = "aso.device.v1";
@@ -107,7 +127,40 @@ export function normalize(raw: unknown): Workspace {
         })),
       genreId: a.genreId ?? null,
     }));
-  return { version: 1, exportedAt: r.exportedAt ?? isoNow(), apps };
+  return {
+    version: 1,
+    exportedAt: r.exportedAt ?? isoNow(),
+    apps,
+    compareViews: normalizeViews(r.compareViews),
+  };
+}
+
+export function normalizeViews(raw: unknown): SavedView[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((v) => v && typeof v.id === "string" && Array.isArray(v.apps))
+    .map((v) => ({
+      id: v.id,
+      label: typeof v.label === "string" && v.label ? v.label : "Comparison",
+      savedAt: typeof v.savedAt === "string" ? v.savedAt : isoNow(),
+      metric: v.metric === "keyword" ? "keyword" : "chart",
+      country: typeof v.country === "string" ? v.country : "us",
+      extraCountries: Array.isArray(v.extraCountries)
+        ? v.extraCountries.filter((c: unknown) => typeof c === "string")
+        : [],
+      term: typeof v.term === "string" ? v.term : null,
+      chartKind: typeof v.chartKind === "string" ? v.chartKind : null,
+      category: typeof v.category === "boolean" ? v.category : null,
+      range: typeof v.range === "string" ? v.range : null,
+      apps: (v.apps as SavedView["apps"])
+        .filter((a) => a && Number.isInteger(a.id))
+        .map((a) => ({
+          id: a.id,
+          name: a.name ?? `App ${a.id}`,
+          iconURL: a.iconURL ?? null,
+          genreId: a.genreId ?? null,
+        })),
+    }));
 }
 
 function emit() {
@@ -290,4 +343,62 @@ export function recordPosition(
       };
     }),
   }));
+}
+
+// ---- saved Compare views ----
+
+/** "frenzy vs PineDrama", "frenzy vs 6 others", plus the search term. Same rule as iOS. */
+export function suggestedLabel(names: string[], metric: string, term?: string | null): string {
+  const n = names.map((x) => x.trim()).filter(Boolean);
+  const base =
+    n.length === 0
+      ? "Comparison"
+      : n.length === 1
+        ? n[0]!
+        : n.length === 2
+          ? `${n[0]} vs ${n[1]}`
+          : `${n[0]} vs ${n.length - 1} others`;
+  const t = term?.trim();
+  return metric === "keyword" && t ? `${base} · “${t}”` : base;
+}
+export const cleanLabel = (raw: string, fallback: string) =>
+  (raw.trim().replace(/\s+/g, " ") || fallback).slice(0, 80);
+
+export function filterViews(list: SavedView[], query: string): SavedView[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(
+    (v) =>
+      v.label.toLowerCase().includes(q) ||
+      v.apps.some((a) => a.name.toLowerCase().includes(q)) ||
+      (v.term ?? "").toLowerCase().includes(q),
+  );
+}
+
+const setViews = (fn: (v: SavedView[]) => SavedView[]) => {
+  const ws = getWorkspace();
+  commit({ ...ws, compareViews: fn(ws.compareViews ?? []) });
+};
+export const newViewId = () =>
+  typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `v-${hex(12)}`;
+export const saveView = (view: SavedView) =>
+  setViews((list) =>
+    [view, ...list.filter((v) => v.id !== view.id)].sort((a, b) =>
+      b.savedAt.localeCompare(a.savedAt),
+    ),
+  );
+export const renameView = (id: string, label: string) =>
+  setViews((list) =>
+    list.map((v) => (v.id === id ? { ...v, label: cleanLabel(label, v.label) } : v)),
+  );
+export const deleteView = (id: string) => setViews((list) => list.filter((v) => v.id !== id));
+export function duplicateView(id: string) {
+  const v = (getWorkspace().compareViews ?? []).find((x) => x.id === id);
+  if (v)
+    saveView({
+      ...v,
+      id: newViewId(),
+      label: cleanLabel(`${v.label} copy`, v.label),
+      savedAt: isoNow(),
+    });
 }

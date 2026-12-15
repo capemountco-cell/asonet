@@ -51,9 +51,11 @@ public struct WorkspaceBackup: Codable, Equatable, Sendable {
     public var version: Int
     public var exportedAt: Date
     public var apps: [App]
+    /// Saved Compare screens. Optional so older backups (and older app builds) still decode.
+    public var compareViews: [SavedCompareView]?
 
-    public init(version: Int = WorkspaceBackup.currentVersion, exportedAt: Date = Date(), apps: [App]) {
-        self.version = version; self.exportedAt = exportedAt; self.apps = apps
+    public init(version: Int = WorkspaceBackup.currentVersion, exportedAt: Date = Date(), apps: [App], compareViews: [SavedCompareView]? = nil) {
+        self.version = version; self.exportedAt = exportedAt; self.apps = apps; self.compareViews = compareViews
     }
 
     public static let encoder: JSONEncoder = {
