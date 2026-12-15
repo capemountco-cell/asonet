@@ -213,7 +213,7 @@ struct ExploreView: View {
                             .onAppear { shown = min(shown + 25, entries.count) }
                             .accessibilityLabel("Loading more apps")
                     } else {
-                        Text("That's the top \(entries.count)")
+                        Text("That's the top \(entries.last?.rank ?? entries.count)")
                             .font(.footnote).foregroundStyle(DS.textSecondary)
                             .frame(maxWidth: .infinity, minHeight: 52)
                     }

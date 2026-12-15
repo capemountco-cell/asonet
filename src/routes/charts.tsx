@@ -83,7 +83,7 @@ function Charts() {
           <h1 className="text-2xl font-semibold">Top charts</h1>
           {q.data?.at && (
             <p className="text-sm text-muted-foreground">
-              {DEVICE_LABEL[device]} · top {rows?.length} · updated {ago(q.data.at)}
+              {DEVICE_LABEL[device]} · top {rows?.at(-1)?.rank} · updated {ago(q.data.at)}
             </p>
           )}
         </div>
@@ -186,7 +186,7 @@ function Charts() {
         ))}
       </ol>
       {rows && rows.length > 0 && (
-        <p className="text-center text-xs text-muted-foreground">That's the top {rows.length}.</p>
+        <p className="text-center text-xs text-muted-foreground">That's the top {rows.at(-1)?.rank}.</p>
       )}
     </div>
   );
