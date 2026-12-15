@@ -118,7 +118,7 @@ struct MyAppsView: View {
             .padding(.leading, 16).padding(.trailing, 6)
             .frame(minHeight: 52)
             .frame(maxWidth: 520)
-            .background(Color(light: 0x0F172A, dark: 0x1D222B), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color(light: 0x0F172A, dark: 0x1D222B), in: RoundedRectangle(cornerRadius: 10))
             .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
             .padding(.horizontal, 16).padding(.bottom, 12)
             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -319,7 +319,7 @@ struct StatTile: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(DS.canvas, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

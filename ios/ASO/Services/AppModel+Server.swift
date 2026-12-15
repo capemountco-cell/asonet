@@ -10,6 +10,10 @@ extension AppModel {
         KeywordServerClient(endpoint: Config.keywordsEndpoint, anonKey: Config.supabasePublishableKey)
     }
 
+    var metaClient: MetaHistoryClient {
+        MetaHistoryClient(endpoint: Config.metaEndpoint, anonKey: Config.supabasePublishableKey)
+    }
+
     /// True once the server reports a SerpApi or SearchApi key.
     var hasKeywordKey: Bool { keywordStatus?.hasKey == true }
 

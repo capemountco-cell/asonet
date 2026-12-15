@@ -156,3 +156,48 @@ export const syncRestore = (deviceId: string, deviceSecret: string) =>
     deviceId,
     deviceSecret,
   });
+
+// ---- Listing history ----
+
+export type MetaSnapshot = {
+  name: string;
+  developer: string;
+  iconUrl: string | null;
+  iconHash: string | null;
+  description: string;
+  version: string | null;
+  releaseNotes: string | null;
+  releasedAt: string | null;
+  genre: string | null;
+  price: string | null;
+  screenshots: string[];
+  ipadScreenshots: string[];
+};
+export type MetaField =
+  | "icon"
+  | "name"
+  | "developer"
+  | "description"
+  | "version"
+  | "screenshots"
+  | "ipadScreenshots"
+  | "price"
+  | "genre";
+export type MetaChange = { field: MetaField; before: unknown; after: unknown };
+export type MetaEntry = {
+  at: string;
+  first: boolean;
+  changes: MetaChange[];
+  snapshot: MetaSnapshot;
+};
+export type MetaHistory = {
+  appId: number;
+  country: string;
+  since: string | null;
+  checkedAt: string | null;
+  entries: MetaEntry[];
+};
+
+/** The app's App Store listing over time, newest first. Asking also starts daily watching. */
+export const metaHistory = (appId: number, country: string) =>
+  call<MetaHistory>("aso-meta", { action: "history", appId, country });

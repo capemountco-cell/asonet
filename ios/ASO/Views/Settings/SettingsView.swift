@@ -221,7 +221,7 @@ struct DarkThemeSwatch: View {
                 Text(theme.title).font(.subheadline.weight(.semibold)).foregroundStyle(DS.text)
             }
             .padding(6)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(selected ? DS.accent : DS.border, lineWidth: 2))
             .contentShape(Rectangle())
         }

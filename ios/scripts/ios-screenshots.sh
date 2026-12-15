@@ -76,6 +76,9 @@ tour() { # prefix
   shoot "${p}11-competitors" app-competitors 6
   shoot "${p}12-reviews" app-reviews 8
   shoot "${p}13-settings" settings 5
+  shoot "${p}14-store-sheet" store-sheet 12
+  shoot "${p}15-screenshot-viewer" store-viewer 14
+  shoot "${p}16-app-listing" app-listing 12
 }
 
 tour ""

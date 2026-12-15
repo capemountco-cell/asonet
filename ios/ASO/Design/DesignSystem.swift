@@ -42,8 +42,8 @@ enum DS {
         Color(light: 0x0EA5A4, dark: 0x2DD4BF), Color(light: 0xE11D74, dark: 0xF472B6),
     ]
 
-    static let radius: CGFloat = 18
-    static let smallRadius: CGFloat = 10
+    static let radius: CGFloat = 12
+    static let smallRadius: CGFloat = 7
     static let minTouch: CGFloat = 44
     static let gutter: CGFloat = 16
 
@@ -693,9 +693,9 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(prominent ? DS.onAccent : DS.accent)
             .padding(.horizontal, 18)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 50)
-            .background(prominent ? DS.accent : DS.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(prominent ? DS.accent : DS.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }
 
@@ -732,8 +732,8 @@ struct SearchField: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 48)
-        .background(DS.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DS.border))
+        .background(DS.card, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DS.border))
     }
 }
 

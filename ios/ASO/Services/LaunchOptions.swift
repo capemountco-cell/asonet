@@ -132,6 +132,10 @@ extension AppModel {
         case "keywords": section = .keywords
         case "explore", "charts": section = .charts
         case "charts-end": section = .charts; scrollChartsToEnd = true
+        case "store-sheet", "store-viewer":
+            section = .charts
+            previewStoreAppId = first?.appId ?? 284882215
+            openScreenshotViewer = screen == "store-viewer"
         case "settings": showSettings = true
         case "countries":
             section = .apps

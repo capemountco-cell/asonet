@@ -58,7 +58,7 @@ export function SwipeCard({
   };
   const armed = Math.abs(dx) > THRESHOLD;
   return (
-    <div className="group relative overflow-hidden rounded-2xl">
+    <div className="group relative overflow-hidden rounded-xl">
       {dx > 0 && (
         <div className="absolute inset-0 flex items-center gap-2 bg-amber-700 pl-6 text-sm font-semibold text-white">
           {pinned ? <PinOff className="size-5" /> : <Pin className="size-5" />}
@@ -189,7 +189,7 @@ export function AppCard({
       to="/app/$appId"
       params={{ appId: String(app.appId) }}
       draggable={false}
-      className="block space-y-3 rounded-2xl border bg-card p-3.5 transition hover:border-primary/30"
+      className="block space-y-3 rounded-xl border bg-card p-3.5 transition hover:border-primary/30"
     >
       <div className="flex items-center gap-3">
         <AppIcon src={live?.icon ?? app.iconURL} name={app.name} size={52} />

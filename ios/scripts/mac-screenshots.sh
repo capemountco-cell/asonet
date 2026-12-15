@@ -70,6 +70,9 @@ shoot 07b-charts-end charts-end 12
 shoot 08-search-term research-result 16 -research "habit tracker"
 shoot 09-full-history app-rankings 10 -chartRange 72h
 shoot 10-competitors app-competitors 8
+shoot 11-store-sheet store-sheet 14
+shoot 12-screenshot-viewer store-viewer 16
+shoot 13-app-listing app-listing 14
 shoot dark-01-my-apps-black apps 10 -appearance dark -darkTheme black
 shoot dark-01-my-apps-charcoal apps 10 -appearance dark -darkTheme charcoal
 shoot dark-01-my-apps-graphite apps 10 -appearance dark -darkTheme graphite

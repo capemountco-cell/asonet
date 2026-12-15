@@ -135,6 +135,10 @@ final class AppModel {
     /// Pinned apps ("appId|country"), first pinned first. Shown above the rest on My apps.
     /// Screenshot tour only: scroll the chart to its end so auto loading shows.
     var scrollChartsToEnd = false
+    /// Screenshot tour: open this app's store sheet from the Charts screen.
+    var previewStoreAppId: Int?
+    /// Screenshot tour: open the store sheet's screenshot viewer once it loads.
+    var openScreenshotViewer = false
     /// Light, dark or follow the device.
     var appearance: AppearanceMode {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance) }

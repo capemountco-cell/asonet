@@ -242,7 +242,7 @@ struct CompareView: View {
             }
             .padding(.leading, 16).padding(.trailing, 6)
             .frame(maxWidth: 520)
-            .background(Color(light: 0x0F172A, dark: 0x1D222B), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color(light: 0x0F172A, dark: 0x1D222B), in: RoundedRectangle(cornerRadius: 10))
             .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
             .padding(.horizontal, 16).padding(.bottom, 12)
             .transition(.move(edge: .bottom).combined(with: .opacity))

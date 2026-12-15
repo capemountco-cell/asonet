@@ -88,7 +88,7 @@ struct KeywordDetailView: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(DS.canvas, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
     private var historyCard: some View {

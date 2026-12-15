@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ExternalLink, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { ListingCards } from "@/components/aso/listing";
 import { ChartRankOverlay, type OverlayApp } from "@/components/aso/overlays";
 import { AppIcon, AppSearch, Card, CountrySelect, Stat } from "@/components/aso/ui";
 import { genreName, lookup, recentReviews, starSplit } from "@/lib/aso/apple";
@@ -256,6 +257,8 @@ function AppPage() {
           </div>
         )}
       </Card>
+
+      <ListingCards appId={appId} country={country} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Ratings">

@@ -69,8 +69,8 @@ struct SaveCompareViewSheet: View {
                             .textFieldStyle(.plain)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 50)
-                            .background(DS.card, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? DS.accent : DS.border, lineWidth: focused ? 2 : 1))
+                            .background(DS.card, in: RoundedRectangle(cornerRadius: 9))
+                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(focused ? DS.accent : DS.border, lineWidth: focused ? 2 : 1))
                             .focused($focused)
                             .submitLabel(.done)
                             .onSubmit { save(asNew: false) }
@@ -93,8 +93,8 @@ struct SaveCompareViewSheet: View {
                             Divider()
                             row("Saved as") { Text(draft.summary).foregroundStyle(DS.textSecondary).multilineTextAlignment(.trailing) }
                         }
-                        .background(DS.card, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.border))
+                        .background(DS.card, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DS.border))
                         Text("Opening a saved view loads the latest ranks for these apps. Older ranks stay in each app’s history.")
                             .font(.footnote).foregroundStyle(DS.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

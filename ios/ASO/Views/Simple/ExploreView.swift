@@ -51,6 +51,13 @@ struct ExploreView: View {
             }
         }
         .sheet(item: $preview) { p in StoreAppSheet(appId: p.id, country: model.activeMarketCountry, rank: p.rank) }
+        .task {
+            if let id = model.previewStoreAppId {
+                model.previewStoreAppId = nil
+                try? await Task.sleep(for: .seconds(1))
+                preview = Preview(id: id)
+            }
+        }
         }
     }
 
@@ -150,8 +157,8 @@ struct ExploreView: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)
-            .background(DS.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DS.border))
+            .background(DS.card, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DS.border))
 
             if loading && entries.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 220)
