@@ -188,6 +188,8 @@ struct KeywordDetailView: View {
     }
 
     private func loadSerp() async {
+        model.activeLoads += 1
+        defer { model.activeLoads -= 1 }
         guard let app = keyword.app else { return }
         loadingSerp = true
         defer { loadingSerp = false }

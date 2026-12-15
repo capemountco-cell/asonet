@@ -134,6 +134,8 @@ struct StoreAppSheet: View {
     }
 
     private func load() async {
+        model.activeLoads += 1
+        defer { model.activeLoads -= 1 }
         do { app = try await model.client.lookup(id: appId, country: country); error = nil }
         catch where !error.isCancellation { self.error = error.localizedDescription }
         catch {}

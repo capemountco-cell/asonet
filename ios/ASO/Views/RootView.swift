@@ -34,7 +34,8 @@ struct SectionStack: View {
     var body: some View {
         NavigationStack(path: Binding(get: { model.path(for: section) }, set: { model.paths[section] = $0 })) {
             SectionRoot(section: section)
-                .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
+                .loadingBar()
+                .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0).loadingBar() }
         }
     }
 }
@@ -184,7 +185,8 @@ struct MacShell: View {
                 if let id = model.sidebarApp, let app = apps.first(where: { $0.persistentModelID == id }) {
                     NavigationStack(path: Binding(get: { model.appPath }, set: { model.appPath = $0 })) {
                         AppView(app: app)
-                            .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
+                            .loadingBar()
+                            .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0).loadingBar() }
                     }
                     .id(id)
                 } else {

@@ -92,6 +92,8 @@ final class AppModel {
     /// Mac only: pages pushed on top of the app chosen in the sidebar.
     var appPath: [Route] = []
     var showSettings = false
+    /// Network work in flight anywhere in the app; drives the loading bar.
+    var activeLoads = 0
     /// Compare screen's starting metric ("chart" or "keyword"); set by launch options.
     var compareMetric = "chart"
     var chartKind: ChartKind = .topFree
@@ -264,6 +266,8 @@ final class AppModel {
 
     @discardableResult
     func loadChartHistory(_ app: TrackedApp, kind: ChartKind, range: ChartRange) async throws -> ChartRankHistory {
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         let h = try await chartClient.history(appId: app.appId, country: app.country, chart: kind, range: range, genreId: app.genreId)
         chartHistories[Self.chartKey(app, kind, range)] = h
         return h
@@ -368,6 +372,8 @@ final class AppModel {
         let id = app.persistentModelID
         guard refreshing[id] == nil else { return }
         let keywords = app.sortedKeywords
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         refreshing[id] = RefreshProgress(done: 0, total: keywords.count, current: "Updating listing")
         defer { refreshing[id] = nil }
         lastError = nil
@@ -398,6 +404,8 @@ final class AppModel {
 
     func refresh(keyword: TrackedKeyword) async {
         guard let app = keyword.app else { return }
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         do {
             try await check(keyword, in: app, rescore: true)
             lastError = nil

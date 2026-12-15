@@ -173,10 +173,13 @@ struct ExploreView: View {
 
     private func load() async {
         loading = true
+        model.activeLoads += 1
+        defer { model.activeLoads -= 1 }
         defer { loading = false }
         do {
             entries = try await model.client.topChart(model.chartKind, country: model.activeMarketCountry, limit: 100, categoryId: model.chartCategory?.id)
             error = nil
+        } catch where error.isCancellation {
         } catch {
             self.error = "Couldn't load the chart. Check your connection and try again."
         }

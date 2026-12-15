@@ -233,6 +233,8 @@ struct ReviewsSection: View {
     }
 
     private func load() async {
+        model.activeLoads += 1
+        defer { model.activeLoads -= 1 }
         loading = true
         defer { loading = false }
         do {

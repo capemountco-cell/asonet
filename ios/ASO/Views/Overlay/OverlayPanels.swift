@@ -15,6 +15,8 @@ struct ChartOverlayPanel: View {
     @State private var userPickedKind = false
     @State private var category = false
     @State private var loading = false
+    @State private var done = 0
+    @State private var total = 0
     @State private var error: String?
 
     private var range: ChartRange { model.rankRange }
@@ -27,9 +29,13 @@ struct ChartOverlayPanel: View {
         var out: [OverlaySeries] = []
         for app in apps {
             for c in countries {
-                guard let h = model.cachedOverlay(app.id, country: c, kind: kind, range: range) else { continue }
-                let pts = h.series(category: category).map { ChartPoint(date: $0.t, value: $0.value(for: range)) }
                 let name = countries.count > 1 ? "\(app.name) \(Storefront.forCode(c).flag)" : app.name
+                guard let h = model.cachedOverlay(app.id, country: c, kind: kind, range: range) else {
+                    // Still loading: keep its place (and colour) in the legend with a spinner.
+                    out.append(OverlaySeries(id: "\(app.id)-\(c)", name: name, iconURL: app.iconURL, points: [], pending: true))
+                    continue
+                }
+                let pts = h.series(category: category).map { ChartPoint(date: $0.t, value: $0.value(for: range)) }
                 out.append(OverlaySeries(id: "\(app.id)-\(c)", name: name, iconURL: app.iconURL, points: pts))
             }
         }
@@ -44,13 +50,24 @@ struct ChartOverlayPanel: View {
                 Heading(title, subtitle: subtitle(lines))
                 if loading { ProgressView().controlSize(.small) }
             }
+            if loading, total > 0 {
+                ProgressView(value: Double(done), total: Double(total))
+                    .tint(DS.accent)
+                    .animation(.easeInOut(duration: 0.3), value: done)
+                    .transition(.opacity)
+                    .accessibilityLabel("Loading \(done) of \(total)")
+            }
             if lines.allSatisfy({ $0.points.isEmpty }) {
-                Text(loading ? "Loading ranks…" : emptyText)
-                    .font(.subheadline).foregroundStyle(DS.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 160)
-                    .multilineTextAlignment(.center)
+                VStack(spacing: 12) {
+                    if loading { ProgressView() }
+                    Text(loading ? "Loading ranks…" : emptyText)
+                        .font(.subheadline).foregroundStyle(DS.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, minHeight: 160)
             } else {
                 OverlayChart(series: lines)
+                    .animation(.easeInOut(duration: 0.35), value: lines.map(\.points.count))
             }
             if !lines.isEmpty {
                 OverlayLegend(series: lines, onRemove: removeHandler)
@@ -67,6 +84,7 @@ struct ChartOverlayPanel: View {
             if let error { ErrorNote(message: error) }
         }
         .card(padding: 16)
+        .animation(.easeInOut(duration: 0.25), value: loading)
         .onAppear {
             if !userPickedKind, let initialKind { kind = initialKind }
         }
@@ -91,21 +109,37 @@ struct ChartOverlayPanel: View {
     }
 
     private func subtitle(_ lines: [OverlaySeries]) -> String {
+        if loading, total > 0 { return "Loading \(done) of \(total) · \(range.periodLabel)" }
         let n = lines.count
         return "\(n) line\(n == 1 ? "" : "s") · \(range.periodLabel)"
     }
 
     private func load() async {
         guard !apps.isEmpty else { return }
+        let kind = self.kind, range = self.range
+        let jobs = apps.flatMap { app in countries.map { (app: app, country: $0) } }
+            .filter { model.cachedOverlay($0.app.id, country: $0.country, kind: kind, range: range) == nil }
+        guard !jobs.isEmpty else { return }
+        done = 0
+        total = jobs.count
         loading = true
         error = nil
         defer { loading = false }
-        for app in apps {
-            for c in countries where model.cachedOverlay(app.id, country: c, kind: kind, range: range) == nil {
-                if Task.isCancelled { return }
-                do { try await model.loadOverlay(app.id, country: c, kind: kind, range: range, genreId: app.genreId) }
-                catch where !error.isCancellation { self.error = error.localizedDescription }
-                catch {}
+        // Load every line at once; each appears on the chart as soon as it arrives.
+        await withTaskGroup(of: String?.self) { group in
+            for job in jobs {
+                group.addTask { @MainActor in
+                    do {
+                        try await model.loadOverlay(job.app.id, country: job.country, kind: kind, range: range, genreId: job.app.genreId)
+                        return nil
+                    } catch {
+                        return error.isCancellation ? nil : error.localizedDescription
+                    }
+                }
+            }
+            for await failure in group {
+                done += 1
+                if let failure { error = failure }
             }
         }
     }

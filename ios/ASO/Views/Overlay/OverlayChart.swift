@@ -32,6 +32,8 @@ struct OverlaySeries: Identifiable, Hashable {
     var name: String
     var iconURL: URL?
     var points: [ChartPoint]
+    /// Still loading.
+    var pending = false
     var latest: Int? { points.last.map { Int($0.value.rounded()) } }
 }
 
@@ -122,8 +124,13 @@ struct OverlayLegend: View {
                 HStack(spacing: 6) {
                     Capsule().fill(SeriesPalette.color(i)).frame(width: 14, height: 4)
                     Text(s.name).font(.footnote.weight(.medium)).foregroundStyle(DS.text).lineLimit(1)
-                    Text(s.latest.map { rank ? "#\($0)" : "\($0)" } ?? "–")
-                        .font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(DS.textSecondary)
+                    if s.pending {
+                        ProgressView().controlSize(.mini)
+                            .accessibilityLabel("Loading")
+                    } else {
+                        Text(s.latest.map { rank ? "#\($0)" : "\($0)" } ?? "–")
+                            .font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(DS.textSecondary)
+                    }
                     if let onRemove {
                         Button { onRemove(s) } label: {
                             Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(DS.textTertiary)

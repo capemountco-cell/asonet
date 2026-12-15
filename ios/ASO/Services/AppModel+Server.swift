@@ -17,6 +17,8 @@ extension AppModel {
 
     /// Loads current chart positions in all 174 storefronts for these apps (12 per request).
     func loadCountryRanks(_ apps: [(id: Int, genreId: Int?)]) async {
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         let unique = Dictionary(apps.map { ($0.id, $0.genreId) }, uniquingKeysWith: { a, b in a ?? b })
         let ids = Array(unique.keys).sorted()
         for start in stride(from: 0, to: ids.count, by: 12) {
@@ -59,6 +61,8 @@ extension AppModel {
     /// category ranks start filling in; overall ranks exist for every charting app.
     @discardableResult
     func loadOverlay(_ appId: Int, country: String, kind: ChartKind, range: ChartRange, genreId: Int?) async throws -> ChartRankHistory {
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         if let genreId {
             try? await chartClient.watch([.init(appId: appId, country: country, genreId: genreId)])
         }
@@ -84,6 +88,8 @@ extension AppModel {
     /// Asks the server where these apps rank for a search (reuses a check from the last 12 hours).
     @discardableResult
     func checkOnServer(_ term: String, country: String, appIds: [Int], fresh: Bool = false) async throws -> KeywordServerClient.Check {
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         let c = try await keywordClient.check(term, country: country, appIds: appIds, fresh: fresh)
         serverChecks[Self.termKey(term, country)] = c
         return c
@@ -102,6 +108,8 @@ extension AppModel {
 
     /// Server rank history for one app and search, oldest first.
     func keywordHistory(_ term: String, country: String, appId: Int, days: Int) async throws -> [KeywordServerClient.HistoryPoint] {
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         try await keywordClient.history(term, country: country, appId: appId, days: days)
     }
 
@@ -116,6 +124,8 @@ extension AppModel {
     /// Google Trends interest (0–100) for a search. The server caches it for days.
     @discardableResult
     func loadTrends(_ term: String, country: String, range: String = "90d") async throws -> KeywordServerClient.Trends {
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         let t = try await keywordClient.trends(term, country: country, range: range)
         trends[Self.trendsKey(term, country, range)] = t
         return t
@@ -128,6 +138,8 @@ extension AppModel {
     /// Visibility score: each keyword's search interest weighted by where the app ranks.
     @discardableResult
     func loadVisibility(_ app: TrackedApp) async throws -> KeywordServerClient.Visibility {
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         let v = try await keywordClient.visibility(appId: app.appId, country: app.country, terms: app.sortedKeywords.map(\.term))
         visibility["\(app.appId)|\(app.country)"] = v
         return v
