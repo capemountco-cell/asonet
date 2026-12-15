@@ -116,6 +116,8 @@ export type KeywordCheck = {
 export type TrendPoint = { t: number; v: number };
 export type Trends = {
   term: string;
+  /** What Google Trends was asked: the term plus "app" ("shop app"), for app-search intent. */
+  query?: string;
   range: string;
   points: TrendPoint[];
   interest: number | null;

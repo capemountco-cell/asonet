@@ -58,6 +58,7 @@ shoot() { # name screen wait [extra args...]
 tour() { # prefix
   local p=$1
   shoot "${p}01-my-apps" apps 10
+  shoot "${p}01b-my-apps-pinned" apps-pinned 8
   shoot "${p}02-app" app 12
   shoot "${p}02b-app-week" app 12 -chartRange 7d
   shoot "${p}03-compare" compare 12
@@ -78,8 +79,11 @@ tour() { # prefix
 
 tour ""
 xcrun simctl ui "$UDID" appearance dark || true
-shoot "dark-01-my-apps" apps 10
-shoot "dark-02-app" app 12
+shoot "dark-01-my-apps" apps 10 -darkTheme black
+shoot "dark-01-my-apps-charcoal" apps 8 -darkTheme charcoal
+shoot "dark-01-my-apps-graphite" apps 8 -darkTheme graphite
+shoot "dark-13-settings-charcoal" settings 5 -darkTheme charcoal
+shoot "dark-02-app" app 12 -darkTheme black
 shoot "dark-03-compare" compare 12
 shoot "dark-05-keywords" keywords 12
 ls -la "$OUT"

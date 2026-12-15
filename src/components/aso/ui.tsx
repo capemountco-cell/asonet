@@ -72,7 +72,7 @@ export function Stat({
 }) {
   return (
     <div className="rounded-xl border bg-card p-4">
-      <div className="text-sm text-muted-foreground">{label}</div>
+      <div className="truncate text-xs whitespace-nowrap text-muted-foreground">{label}</div>
       <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
       {note && <div className="mt-1 text-xs text-muted-foreground">{note}</div>}
     </div>

@@ -132,6 +132,21 @@ final class AppModel {
             if let data = try? WorkspaceBackup.encoder.encode(savedViews) { UserDefaults.standard.set(data, forKey: Keys.savedViews) }
         }
     }
+    /// Pinned apps ("appId|country"), first pinned first. Shown above the rest on My apps.
+    /// Light, dark or follow the device.
+    var appearance: AppearanceMode {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance) }
+    }
+    /// Which dark look to use: black, charcoal or graphite.
+    var darkTheme: DarkTheme {
+        didSet {
+            DarkTheme.current = darkTheme
+            UserDefaults.standard.set(darkTheme.rawValue, forKey: Keys.darkTheme)
+        }
+    }
+    var pinnedApps: [String] {
+        didSet { UserDefaults.standard.set(pinnedApps, forKey: Keys.pinned) }
+    }
     /// A saved view to load into Compare the next time it appears.
     var pendingCompareView: SavedCompareView?
     /// One-off action for the Compare screen from a launch option: "saved", "save" or "reset".
@@ -140,7 +155,8 @@ final class AppModel {
 
     private enum Keys {
         static let country = "aso.country", onboarded = "aso.onboarded", autoBackup = "aso.autoBackup"
-        static let lastBackup = "aso.lastBackup", recent = "aso.recentSearches", savedViews = "aso.compareViews"
+        static let lastBackup = "aso.lastBackup", recent = "aso.recentSearches", savedViews = "aso.compareViews", pinned = "aso.pinnedApps"
+        static let appearance = "aso.appearance", darkTheme = "aso.darkTheme"
     }
 
     init(context: ModelContext, client: AppStoreClient = .shared, defaults: UserDefaults = .standard, identity: DeviceIdentity? = nil) {
@@ -151,6 +167,12 @@ final class AppModel {
         autoBackup = defaults.object(forKey: Keys.autoBackup) as? Bool ?? true
         lastBackup = defaults.object(forKey: Keys.lastBackup) as? Date
         recentSearches = defaults.stringArray(forKey: Keys.recent) ?? []
+        pinnedApps = defaults.stringArray(forKey: Keys.pinned) ?? []
+        appearance = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system
+        let stored = defaults.string(forKey: Keys.darkTheme) ?? ""
+        let theme = DarkTheme(rawValue: stored == "navy" ? "charcoal" : stored) ?? .black
+        darkTheme = theme
+        DarkTheme.current = theme
         savedViews = defaults.data(forKey: Keys.savedViews).flatMap { try? WorkspaceBackup.decoder.decode([SavedCompareView].self, from: $0) } ?? []
         self.identity = identity ?? DeviceIdentity.loadOrCreate()
     }
@@ -497,54 +519,63 @@ final class AppModel {
     // MARK: Backup
 
     func makeBackup() -> WorkspaceBackup {
-        WorkspaceBackup(apps: apps().map { app in
-            WorkspaceBackup.App(
-                appId: app.appId, country: app.country, name: app.name, developer: app.developer,
-                iconURL: app.iconURLString, addedAt: app.addedAt, competitorIds: app.competitors.map(\.id),
-                draftTitle: app.draftTitle, draftSubtitle: app.draftSubtitle, draftKeywords: app.draftKeywords,
-                keywords: app.sortedKeywords.map { k in
-                    WorkspaceBackup.Keyword(
-                        term: k.term, addedAt: k.addedAt, volume: k.volume, difficulty: k.difficulty,
-                        opportunity: k.opportunity, resultCount: k.resultCount,
-                        competitorPositions: Dictionary(uniqueKeysWithValues: k.competitorPositions.map { (String($0.key), $0.value) }),
-                        snapshots: k.sortedSnapshots.map { .init(date: $0.date, position: $0.position) })
-                })
-        }, compareViews: savedViews)
+        WorkspaceBackup(apps: apps().map(backupApp), compareViews: savedViews, pinnedApps: pinnedApps)
+    }
+
+    /// One app with its keywords and history, as the backup stores it.
+    func backupApp(_ app: TrackedApp) -> WorkspaceBackup.App {
+        WorkspaceBackup.App(
+            appId: app.appId, country: app.country, name: app.name, developer: app.developer,
+            iconURL: app.iconURLString, addedAt: app.addedAt, competitorIds: app.competitors.map(\.id),
+            draftTitle: app.draftTitle, draftSubtitle: app.draftSubtitle, draftKeywords: app.draftKeywords,
+            keywords: app.sortedKeywords.map { k in
+                WorkspaceBackup.Keyword(
+                    term: k.term, addedAt: k.addedAt, volume: k.volume, difficulty: k.difficulty,
+                    opportunity: k.opportunity, resultCount: k.resultCount,
+                    competitorPositions: Dictionary(uniqueKeysWithValues: k.competitorPositions.map { (String($0.key), $0.value) }),
+                    snapshots: k.sortedSnapshots.map { .init(date: $0.date, position: $0.position) })
+            })
     }
 
     /// Replaces local data with a backup. Competitor names are re-fetched lazily.
     func importBackup(_ backup: WorkspaceBackup) {
         deleteAll()
         if let views = backup.compareViews { savedViews = views }
-        for a in backup.apps {
-            let stub = StoreApp(id: a.appId, name: a.name, developer: a.developer, iconURL: a.iconURL.flatMap(URL.init(string:)))
-            let app = TrackedApp(app: stub, country: a.country)
-            app.addedAt = a.addedAt
-            app.draftTitle = a.draftTitle
-            app.draftSubtitle = a.draftSubtitle
-            app.draftKeywords = a.draftKeywords
-            app.competitors = a.competitorIds.map { CompetitorRef(id: $0, name: "App \($0)", developer: "", iconURL: nil) }
-            context.insert(app)
-            for k in a.keywords {
-                let keyword = TrackedKeyword(term: k.term)
-                keyword.addedAt = k.addedAt
-                keyword.volume = k.volume
-                keyword.difficulty = k.difficulty
-                keyword.opportunity = k.opportunity
-                keyword.resultCount = k.resultCount
-                keyword.scoredAt = k.volume == nil ? nil : k.addedAt
-                keyword.competitorPositions = Dictionary(uniqueKeysWithValues: k.competitorPositions.compactMap { key, v in Int(key).map { ($0, v) } })
-                keyword.app = app
-                app.keywords.append(keyword)
-                for s in k.snapshots {
-                    let snap = RankSnapshot(date: s.date, position: s.position)
-                    snap.keyword = keyword
-                    keyword.snapshots.append(snap)
-                }
-                keyword.lastChecked = k.snapshots.last?.date
-            }
-        }
+        if let pins = backup.pinnedApps { pinnedApps = pins }
+        for a in backup.apps { insert(a) }
         save()
+    }
+
+    /// Adds one backed-up app (and its keyword history) to the store.
+    @discardableResult
+    func insert(_ a: WorkspaceBackup.App) -> TrackedApp {
+        let stub = StoreApp(id: a.appId, name: a.name, developer: a.developer, iconURL: a.iconURL.flatMap(URL.init(string:)))
+        let app = TrackedApp(app: stub, country: a.country)
+        app.addedAt = a.addedAt
+        app.draftTitle = a.draftTitle
+        app.draftSubtitle = a.draftSubtitle
+        app.draftKeywords = a.draftKeywords
+        app.competitors = a.competitorIds.map { CompetitorRef(id: $0, name: "App \($0)", developer: "", iconURL: nil) }
+        context.insert(app)
+        for k in a.keywords {
+            let keyword = TrackedKeyword(term: k.term)
+            keyword.addedAt = k.addedAt
+            keyword.volume = k.volume
+            keyword.difficulty = k.difficulty
+            keyword.opportunity = k.opportunity
+            keyword.resultCount = k.resultCount
+            keyword.scoredAt = k.volume == nil ? nil : k.addedAt
+            keyword.competitorPositions = Dictionary(uniqueKeysWithValues: k.competitorPositions.compactMap { key, v in Int(key).map { ($0, v) } })
+            keyword.app = app
+            app.keywords.append(keyword)
+            for s in k.snapshots {
+                let snap = RankSnapshot(date: s.date, position: s.position)
+                snap.keyword = keyword
+                keyword.snapshots.append(snap)
+            }
+            keyword.lastChecked = k.snapshots.last?.date
+        }
+        return app
     }
 
     /// Refreshes listing metadata and competitor names after a restore.

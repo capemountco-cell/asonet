@@ -382,7 +382,8 @@ export function UndoToast({
   seconds = 6,
 }: {
   message: string;
-  onUndo: () => void;
+  /** Leave out for a plain notice with no Undo. */
+  onUndo?: (() => void) | undefined;
   onDone: () => void;
   seconds?: number;
 }) {
@@ -396,12 +397,14 @@ export function UndoToast({
       className="fixed inset-x-4 bottom-6 z-50 mx-auto flex max-w-md items-center justify-between rounded-xl bg-slate-900 py-1 pr-1 pl-4 text-white shadow-lg animate-in slide-in-from-bottom-4 fade-in"
     >
       <span className="text-sm">{message}</span>
-      <button
-        onClick={onUndo}
-        className="h-11 rounded-lg px-4 text-sm font-bold text-sky-300 hover:bg-white/10"
-      >
-        Undo
-      </button>
+      {onUndo && (
+        <button
+          onClick={onUndo}
+          className="h-11 rounded-lg px-4 text-sm font-bold text-sky-300 hover:bg-white/10"
+        >
+          Undo
+        </button>
+      )}
     </div>
   );
 }

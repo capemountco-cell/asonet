@@ -51,6 +51,8 @@ export type Workspace = {
   exportedAt: string;
   apps: WorkspaceApp[];
   compareViews?: SavedView[];
+  /** Pinned apps as "appId|country", first pinned first (same keys as iOS). */
+  pinnedApps?: string[];
 };
 
 const KEY = "aso.workspace.v1";
@@ -132,6 +134,9 @@ export function normalize(raw: unknown): Workspace {
     exportedAt: r.exportedAt ?? isoNow(),
     apps,
     compareViews: normalizeViews(r.compareViews),
+    pinnedApps: Array.isArray(r.pinnedApps)
+      ? r.pinnedApps.filter((k): k is string => typeof k === "string")
+      : [],
   };
 }
 
@@ -401,4 +406,56 @@ export function duplicateView(id: string) {
       label: cleanLabel(`${v.label} copy`, v.label),
       savedAt: isoNow(),
     });
+}
+
+// ---- pins and undo ----
+
+export const pinKey = (a: { appId: number; country: string }) =>
+  `${a.appId}|${a.country.toLowerCase()}`;
+
+/** Pinned apps first (in pin order), then the rest as added. Same rule as iOS. */
+export function orderByPins<T extends { appId: number; country: string }>(
+  apps: T[],
+  pins: string[],
+): { pinned: T[]; others: T[] } {
+  const rank = new Map(pins.map((k, i) => [k, i]));
+  const pinned = apps
+    .filter((a) => rank.has(pinKey(a)))
+    .sort((a, b) => rank.get(pinKey(a))! - rank.get(pinKey(b))!);
+  return { pinned, others: apps.filter((a) => !rank.has(pinKey(a))) };
+}
+
+export function togglePin(app: WorkspaceApp) {
+  const ws = getWorkspace();
+  const k = pinKey(app);
+  const pins = ws.pinnedApps ?? [];
+  commit({ ...ws, pinnedApps: pins.includes(k) ? pins.filter((x) => x !== k) : [...pins, k] });
+}
+
+export type Removed = { app: WorkspaceApp; index: number; pinIndex: number };
+
+/** Unfollows an app and returns what Undo needs to put it back where it was. */
+export function removeApp(appId: number): Removed | null {
+  const ws = getWorkspace();
+  const index = ws.apps.findIndex((a) => a.appId === appId);
+  const app = ws.apps[index];
+  if (!app) return null;
+  const pins = ws.pinnedApps ?? [];
+  const pinIndex = pins.indexOf(pinKey(app));
+  commit({
+    ...ws,
+    apps: ws.apps.filter((a) => a.appId !== appId),
+    pinnedApps: pins.filter((k) => k !== pinKey(app)),
+  });
+  return { app, index, pinIndex };
+}
+
+export function restoreApp(r: Removed) {
+  const ws = getWorkspace();
+  if (ws.apps.some((a) => a.appId === r.app.appId)) return;
+  const apps = [...ws.apps];
+  apps.splice(Math.min(r.index, apps.length), 0, r.app);
+  const pins = [...(ws.pinnedApps ?? [])];
+  if (r.pinIndex >= 0) pins.splice(Math.min(r.pinIndex, pins.length), 0, pinKey(r.app));
+  commit({ ...ws, apps, pinnedApps: pins });
 }

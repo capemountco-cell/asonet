@@ -62,18 +62,17 @@ struct KeywordDetailView: View {
                 }
             }
             Text(keyword.term).font(.title.weight(.bold)).foregroundStyle(DS.text)
-            HStack(alignment: .bottom, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Current rank").font(.caption.weight(.semibold)).foregroundStyle(DS.textSecondary)
-                    HStack(spacing: 8) {
-                        RankBadge(position: keyword.currentPosition, large: true)
-                        if let c = keyword.change { DeltaBadge(delta: c) }
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Current rank").font(.caption.weight(.semibold)).foregroundStyle(DS.textSecondary)
+                HStack(spacing: 8) {
+                    RankBadge(position: keyword.currentPosition, large: true)
+                    ChangeChip(delta: keyword.change)
                 }
+            }
+            HStack(spacing: 8) {
                 stat("Best", keyword.bestPosition.map { "#\($0)" } ?? "—")
                 stat("Checks", "\(keyword.snapshots.count)")
                 stat("Last check", keyword.lastChecked?.relative ?? "Never")
-                Spacer(minLength: 0)
             }
             if let error = keyword.lastError { ErrorNote(message: error) { Task { await check() } } }
         }
@@ -81,10 +80,15 @@ struct KeywordDetailView: View {
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(DS.textSecondary)
-            Text(value).font(.headline).monospacedDigit().foregroundStyle(DS.text).lineLimit(1)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(DS.textSecondary)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).font(.headline).monospacedDigit().foregroundStyle(DS.text)
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DS.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var historyCard: some View {

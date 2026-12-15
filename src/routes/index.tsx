@@ -1,14 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Check, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Check, Plus } from "lucide-react";
+import { useCallback, useState } from "react";
+
+import { AppCard, SwipeCard } from "@/components/aso/appCards";
+import { UndoToast } from "@/components/aso/savedViews";
 
 import { AppIcon, AppSearch, Card, CountrySelect } from "@/components/aso/ui";
 import { lookup } from "@/lib/aso/apple";
-import { flag } from "@/lib/aso/countries";
-import { compact, rankText } from "@/lib/aso/format";
 import { chartsWhere } from "@/lib/aso/server";
-import { followApp, unfollowApp, useWorkspace } from "@/lib/aso/workspace";
+import {
+  followApp,
+  orderByPins,
+  pinKey,
+  removeApp,
+  restoreApp,
+  togglePin,
+  useWorkspace,
+  type Removed,
+} from "@/lib/aso/workspace";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -45,6 +55,15 @@ function MyApps() {
     staleTime: 10 * 60_000,
   });
   const showSearch = adding || ws.apps.length === 0;
+  const pins = ws.pinnedApps ?? [];
+  const groups = orderByPins(ws.apps, pins);
+  const [undo, setUndo] = useState<Removed | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const flash = (t: string) => setToast(t);
+  const clearToast = useCallback(() => {
+    setToast(null);
+    setUndo(null);
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -95,72 +114,69 @@ function MyApps() {
       )}
 
       {ws.apps.length > 0 && (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3 font-medium">App</th>
-                <th className="px-4 py-3 font-medium">Top free here</th>
-                <th className="hidden px-4 py-3 font-medium sm:table-cell">Charting in</th>
-                <th className="hidden px-4 py-3 font-medium md:table-cell">Rating</th>
-                <th className="hidden px-4 py-3 font-medium md:table-cell">Keywords</th>
-                <th className="w-12" />
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {ws.apps.map((a) => {
-                const live = info.data?.find((x) => x.id === a.appId);
-                const w = where.data?.apps[a.appId] ?? {};
-                const here = w[a.country];
-                const rank = here?.topfree ?? here?.toppaid ?? here?.topgrossing;
-                return (
-                  <tr key={a.appId} className="hover:bg-muted/30">
-                    <td className="px-4 py-3">
-                      <Link
-                        to="/app/$appId"
-                        params={{ appId: String(a.appId) }}
-                        className="flex items-center gap-3"
+        <div className="space-y-6">
+          {[
+            { title: "Pinned", list: groups.pinned },
+            { title: groups.pinned.length ? "All apps" : null, list: groups.others },
+          ]
+            .filter((g) => g.list.length > 0)
+            .map((g) => (
+              <section key={g.title ?? "all"} className="space-y-2.5">
+                {g.title && (
+                  <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    {g.title}
+                  </h2>
+                )}
+                <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+                  {g.list.map((a) => {
+                    const pinned = pins.includes(pinKey(a));
+                    return (
+                      <SwipeCard
+                        key={a.appId}
+                        pinned={pinned}
+                        onPin={() => {
+                          togglePin(a);
+                          setUndo(null);
+                          flash(`${pinned ? "Unpinned" : "Pinned"} ${a.name}`);
+                        }}
+                        onDelete={() => {
+                          setUndo(removeApp(a.appId));
+                          flash(`Removed ${a.name}`);
+                        }}
                       >
-                        <AppIcon src={live?.icon ?? a.iconURL} name={a.name} />
-                        <div className="min-w-0">
-                          <div className="truncate font-medium">{a.name}</div>
-                          <div className="truncate text-xs text-muted-foreground">
-                            {a.developer}
-                          </div>
-                        </div>
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      {where.isLoading ? "…" : rankText(rank)}{" "}
-                      <span className="text-xs text-muted-foreground">{flag(a.country)}</span>
-                    </td>
-                    <td className="hidden px-4 py-3 tabular-nums sm:table-cell">
-                      {where.isLoading ? "…" : `${Object.keys(w).length} of 174`}
-                    </td>
-                    <td className="hidden px-4 py-3 tabular-nums md:table-cell">
-                      {live?.rating ? `★ ${live.rating.toFixed(1)}` : "–"}{" "}
-                      <span className="text-xs text-muted-foreground">
-                        {compact(live?.ratings)}
-                      </span>
-                    </td>
-                    <td className="hidden px-4 py-3 tabular-nums md:table-cell">
-                      {a.keywords.length}
-                    </td>
-                    <td className="px-2">
-                      <button
-                        aria-label={`Stop following ${a.name}`}
-                        onClick={() => unfollowApp(a.appId)}
-                        className="flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        <AppCard
+                          app={a}
+                          live={info.data?.find((x) => x.id === a.appId)}
+                          where={where.data?.apps[a.appId] ?? {}}
+                          loading={where.isLoading}
+                          pinned={pinned}
+                        />
+                      </SwipeCard>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          <p className="text-center text-xs text-muted-foreground">
+            Swipe or drag a card right to pin it, left to delete it.
+          </p>
         </div>
+      )}
+      {toast && (
+        <UndoToast
+          message={toast}
+          seconds={undo ? 6 : 2}
+          onUndo={
+            undo
+              ? () => {
+                  restoreApp(undo);
+                  setUndo(null);
+                  setToast(null);
+                }
+              : undefined
+          }
+          onDone={clearToast}
+        />
       )}
     </div>
   );

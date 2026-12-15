@@ -51,6 +51,8 @@ public struct KeywordServerClient: Sendable {
 
     public struct Trends: Codable, Hashable, Sendable {
         public var term: String
+        /// What Google Trends was asked: the term plus "app" ("shop app"), for app-search intent.
+        public var query: String?
         public var range: String
         public var points: [TrendPoint]
         public var interest: Double?

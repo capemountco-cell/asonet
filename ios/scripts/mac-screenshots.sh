@@ -55,6 +55,7 @@ shoot() { # name screen wait [args]
   stop
 }
 shoot 01-my-apps apps 10
+shoot 01b-my-apps-pinned apps-pinned 8
 shoot 02-app app 14
 shoot 02b-app-month app 14 -chartRange 30d
 shoot 03-compare compare 14
@@ -68,4 +69,7 @@ shoot 07-charts charts 10
 shoot 08-search-term research-result 16 -research "habit tracker"
 shoot 09-full-history app-rankings 10 -chartRange 72h
 shoot 10-competitors app-competitors 8
+shoot dark-01-my-apps-black apps 10 -appearance dark -darkTheme black
+shoot dark-01-my-apps-charcoal apps 10 -appearance dark -darkTheme charcoal
+shoot dark-01-my-apps-graphite apps 10 -appearance dark -darkTheme graphite
 ls -la "$OUT"

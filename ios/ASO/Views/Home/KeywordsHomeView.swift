@@ -178,9 +178,11 @@ struct KeywordRow: View {
                         HStack(spacing: 6) {
                             Text(keyword.lastChecked == nil ? "Not checked yet" : RankWords.place(keyword.currentPosition))
                                 .font(.footnote).foregroundStyle(DS.textSecondary)
-                            ChangeLabel(delta: keyword.change)
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                            ChangeChip(delta: keyword.change)
                         }
                     }
+                    .layoutPriority(1)
                     Spacer(minLength: 6)
                     if let trend, trend.points.count > 1 {
                         Sparkline(values: trend.points.map(\.v), color: DS.accent.opacity(0.7))

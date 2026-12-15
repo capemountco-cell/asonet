@@ -144,6 +144,51 @@
   --sidebar-ring: oklch(0.551 0.027 264.364);
 }
 
+/*
+ * Dark themes (Settings → Appearance). .dark above is the base; these swap the
+ * surfaces for almost black (default), charcoal or grey. Set by src/lib/aso/theme.ts.
+ */
+.dark,
+.dark[data-dark-theme="black"] {
+  --background: #0a0a0a;
+  --card: #161616;
+  --popover: #161616;
+  --secondary: #1f1f1f;
+  --muted: #1f1f1f;
+  --accent: #1f1f1f;
+  --border: #2a2a2a;
+  --input: #2a2a2a;
+  --sidebar: #111111;
+  --sidebar-accent: #1f1f1f;
+  --sidebar-border: #2a2a2a;
+}
+.dark[data-dark-theme="charcoal"] {
+  --background: #141517;
+  --card: #1c1d20;
+  --popover: #1c1d20;
+  --secondary: #242529;
+  --muted: #242529;
+  --accent: #242529;
+  --border: #303236;
+  --input: #303236;
+  --sidebar: #17181b;
+  --sidebar-accent: #242529;
+  --sidebar-border: #303236;
+}
+.dark[data-dark-theme="graphite"] {
+  --background: #202226;
+  --card: #2a2d32;
+  --popover: #2a2d32;
+  --secondary: #33363c;
+  --muted: #33363c;
+  --accent: #33363c;
+  --border: #42464d;
+  --input: #42464d;
+  --sidebar: #25272b;
+  --sidebar-accent: #33363c;
+  --sidebar-border: #42464d;
+}
+
 @layer base {
   * {
     border-color: var(--color-border);

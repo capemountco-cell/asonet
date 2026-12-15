@@ -12,10 +12,11 @@ import AppKit
 /// canvas, one confident blue) that adapts to dark mode.
 enum DS {
     static let accent = Color.accentColor
-    static let canvas = Color(light: 0xF6F7F9, dark: 0x0C0F14)
-    static let card = Color(light: 0xFFFFFF, dark: 0x161A21)
-    static let cardRaised = Color(light: 0xF1F5F9, dark: 0x1D222B)
-    static let border = Color(light: 0xE2E8F0, dark: 0x2A313C)
+    // Surfaces follow the dark theme chosen in Settings (black, charcoal or graphite).
+    static let canvas = Color(light: 0xF6F7F9, surface: \.canvas)
+    static let card = Color(light: 0xFFFFFF, surface: \.card)
+    static let cardRaised = Color(light: 0xF1F5F9, surface: \.raised)
+    static let border = Color(light: 0xE2E8F0, surface: \.border)
     static let text = Color(light: 0x0F172A, dark: 0xF1F4F9)
     static let textSecondary = Color(light: 0x475569, dark: 0xA9B3C4)
     static let textTertiary = Color(light: 0x64748B, dark: 0x8A94A6)
@@ -30,7 +31,7 @@ enum DS {
     static let positiveInk = Color(light: 0x14532D, dark: 0xDCFCE7)
     static let negativeSoft = Color(light: 0xFEE2E2, dark: 0x7F1D1D)
     static let negativeInk = Color(light: 0x7F1D1D, dark: 0xFEE2E2)
-    static let neutralSoft = Color(light: 0xEEF2F6, dark: 0x262C36)
+    static let neutralSoft = Color(light: 0xEEF2F6, surface: \.border)
     static let accentSoft = Color(light: 0xDBEAFE, dark: 0x1E3A8A)
     /// The category line on rank charts (solid orange); overall is the accent, dashed.
     static let categoryLine = Color(light: 0xC2410C, dark: 0xFB923C)
@@ -75,7 +76,60 @@ enum DS {
     }
 }
 
+// MARK: - Appearance
+
+/// Light, dark or follow the device. Stored in Settings.
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+/// The three dark looks: almost black, charcoal and grey.
+enum DarkTheme: String, CaseIterable, Identifiable {
+    case black, charcoal, graphite
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+
+    struct Palette { let canvas, card, raised, border: UInt32 }
+
+    var palette: Palette {
+        switch self {
+        case .black: Palette(canvas: 0x0A0A0A, card: 0x161616, raised: 0x1F1F1F, border: 0x2A2A2A)
+        case .charcoal: Palette(canvas: 0x141517, card: 0x1C1D20, raised: 0x242529, border: 0x303236)
+        case .graphite: Palette(canvas: 0x202226, card: 0x2A2D32, raised: 0x33363C, border: 0x42464D)
+        }
+    }
+
+    /// Read by the dynamic surface colours each time they draw. The app root
+    /// re-renders (by id) when this changes so every colour picks it up.
+    nonisolated(unsafe) static var current: DarkTheme = .black
+}
+
 extension Color {
+    /// A surface colour: fixed in light mode, from the chosen dark theme in dark mode.
+    init(light: UInt32, surface: KeyPath<DarkTheme.Palette, UInt32>) {
+        #if os(iOS)
+        self.init(uiColor: UIColor { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? DarkTheme.current.palette[keyPath: surface] : light)
+        })
+        #else
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            NSColor(hex: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? DarkTheme.current.palette[keyPath: surface] : light)
+        })
+        #endif
+    }
+
+    /// A fixed sRGB colour.
+    init(hex: UInt32) { self.init(light: hex, dark: hex) }
+
     /// Adaptive colour from two sRGB hex values.
     init(light: UInt32, dark: UInt32) {
         #if os(iOS)
@@ -331,8 +385,10 @@ struct DeltaBadge: View {
             if delta != 0 { Text("\(abs(delta))\(suffix)").font(.caption.weight(.semibold)).monospacedDigit() }
         }
         .foregroundStyle(color)
+        .lineLimit(1)
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(color.opacity(0.12), in: Capsule())
+        .fixedSize()
         .accessibilityLabel(delta == 0 ? "No change" : "\(up ? "Up" : "Down") \(abs(delta))")
     }
 }
@@ -346,6 +402,8 @@ struct RankBadge: View {
         Text(position.map { "#\($0)" } ?? "—")
             .font(large ? .title2.weight(.bold) : .subheadline.weight(.semibold))
             .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(position == nil ? DS.textTertiary : color)
             .padding(.horizontal, large ? 12 : 8).padding(.vertical, large ? 6 : 3)
             .background(color.opacity(position == nil ? 0.08 : 0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))

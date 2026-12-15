@@ -103,7 +103,17 @@ export const TREND_RANGES: Record<TrendRange, string> = {
 };
 export type TrendPoint = { t: number; v: number };
 
-/** Interest over time for one term in one country, from Google Trends (web search). */
+/**
+ * The Google Trends query for an App Store search: the term plus "app", so the interest measured
+ * is people looking for an app ("shop app"), not the word's general web use ("shop").
+ * Terms that already name apps are left as they are.
+ */
+export function trendQuery(term: string): string {
+  const t = normTerm(term);
+  return /(^|\s)(app|apps|application|applications)$/.test(t) ? t : `${t} app`;
+}
+
+/** Interest over time for one query in one country, from Google Trends (web search). */
 export function trendsURL(provider: Provider, term: string, country: string, range: TrendRange, key: string): string {
   const base = provider === "serpapi" ? "https://serpapi.com/search" : "https://www.searchapi.io/api/v1/search";
   const q = new URLSearchParams({ engine: "google_trends", q: term, data_type: "TIMESERIES", api_key: key });

@@ -17,6 +17,8 @@ struct LaunchOptions: Equatable {
     var chartCategory: Int?
     var chartRange: String?
     var country: String?
+    var appearance: String?
+    var darkTheme: String?
 
     var isEmpty: Bool { self == LaunchOptions() }
 
@@ -42,6 +44,8 @@ struct LaunchOptions: Equatable {
         o.chartCategory = value("chartCategory").flatMap(Int.init)
         o.chartRange = value("chartRange")
         o.country = value("country")
+        o.appearance = value("appearance")
+        o.darkTheme = value("darkTheme")
         return o
     }
 
@@ -56,6 +60,8 @@ extension AppModel {
     func apply(launch o: LaunchOptions) async {
         guard !o.isEmpty else { return }
         if let c = o.country { defaultCountry = Storefront.forCode(c).code }
+        if let a = o.appearance.flatMap(AppearanceMode.init(rawValue:)) { appearance = a }
+        if let t = o.darkTheme.flatMap(DarkTheme.init(rawValue:)) { darkTheme = t }
         if let kind = o.chartKind, let k = ChartKind.allCases.first(where: { $0.title.lowercased() == kind.lowercased() || $0.rawValue == kind }) {
             chartKind = k
         }
@@ -112,6 +118,9 @@ extension AppModel {
         let first = apps().first
         switch screen {
         case "today", "overview", "apps": section = .apps
+        case "apps-pinned":
+            if let last = apps().last { pinnedApps = [pinKey(last)] }
+            section = .apps
         case "compare": section = .compare
         case "compare-saved", "compare-save", "compare-reset":
             seedSampleViews()

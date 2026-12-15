@@ -199,7 +199,10 @@ struct KeywordOverlayPanel: View {
             if let trends, trends.points.count > 1 {
                 Divider()
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Google Trends interest").font(.subheadline.weight(.semibold)).foregroundStyle(DS.text)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Google Trends interest").font(.subheadline.weight(.semibold)).foregroundStyle(DS.text)
+                        Text("for “\(trends.query ?? "\(trends.term) app")”").font(.caption).foregroundStyle(DS.textSecondary).lineLimit(1)
+                    }
                     Spacer()
                     if let i = trends.interest { Text("\(Int(i.rounded()))/100 now").font(.subheadline).foregroundStyle(DS.textSecondary).monospacedDigit() }
                 }
