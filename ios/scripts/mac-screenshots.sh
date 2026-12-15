@@ -54,16 +54,28 @@ shoot() { # name screen wait [args]
   capture "$name"
   stop
 }
-shoot 01-today today 8
-shoot 02-app app 10
-shoot 02b-app-month app 10 -chartRange 30d
-shoot 03-searches searches 8
-shoot 04-search-detail keyword 14
-shoot 05-explore explore 10
-shoot 06-explore-grossing-books explore 10 -chartKind grossing -chartCategory 6018
-shoot 07-search-term research-result 16 -research "habit tracker"
-shoot 08-full-history app-rankings 10 -chartRange 72h
-shoot 09-title-description app-metadata 8
+shoot 01-my-apps apps 10
+shoot 01b-my-apps-pinned apps-pinned 8
+shoot 02-app app 14
+shoot 02b-app-month app 14 -chartRange 30d
+shoot 03-compare compare 14
+shoot 04-compare-search compare-keyword 16
+shoot 04b-compare-reset compare-reset 10
+shoot 04c-compare-save compare-save 10
+shoot 04d-saved-views compare-saved 10
+shoot 05-keywords keywords 14
+shoot 06-search-detail keyword 14
+shoot 07-charts charts 10
+shoot 07b-charts-end charts-end 12
+shoot 07c-charts-ipad charts 12 -chartDevice ipad
+shoot 07d-charts-games-puzzle charts 12 -chartCategory 7012
+shoot 08-search-term research-result 16 -research "habit tracker"
+shoot 09-full-history app-rankings 10 -chartRange 72h
 shoot 10-competitors app-competitors 8
-shoot 11-reviews app-reviews 10
+shoot 11-store-sheet store-sheet 14
+shoot 12-screenshot-viewer store-viewer 16
+shoot 13-app-listing app-listing 14
+shoot dark-01-my-apps-black apps 10 -appearance dark -darkTheme black
+shoot dark-01-my-apps-charcoal apps 10 -appearance dark -darkTheme charcoal
+shoot dark-01-my-apps-graphite apps 10 -appearance dark -darkTheme graphite
 ls -la "$OUT"

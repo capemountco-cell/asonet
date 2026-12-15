@@ -1,6 +1,7 @@
 // The ASO server: Supabase edge functions. The publishable key is meant for browsers; paid API keys
 // (SerpApi, SearchApi) stay in the functions' secrets.
-import type { Chart } from "./apple";
+import { tracked } from "./activity";
+import { serviceChart, type Chart, type Device } from "./apple";
 
 export const SUPABASE_URL = "https://qxicmbqqyedtggaowvrr.supabase.co";
 export const PUBLISHABLE_KEY = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M";
@@ -15,6 +16,12 @@ export class ServerError extends Error {
 }
 
 async function call<T>(fn: string, body: Record<string, unknown>): Promise<T> {
+  // Background backups don't count as loading.
+  if (fn === "aso-sync") return send<T>(fn, body);
+  return tracked(() => send<T>(fn, body));
+}
+
+async function send<T>(fn: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: PUBLISHABLE_KEY },
@@ -54,14 +61,29 @@ export const chartHistory = (
   chart: Chart,
   range: Range,
   genreId?: number | null,
+  device: Device = "iphone",
 ) =>
   call<History>("aso-charts", {
     action: "history",
     appId,
     country,
-    chart,
+    chart: serviceChart(chart, device),
     range,
     genreId: genreId ?? undefined,
+  });
+
+/** The latest recorded chart: app ids in rank order (to #200 for Top Free) and when it was read. */
+export const recordedChart = (
+  country: string,
+  chart: Chart,
+  genreId = 0,
+  device: Device = "iphone",
+) =>
+  call<{ ids: number[]; at: string | null }>("aso-charts", {
+    action: "chart",
+    country,
+    chart: serviceChart(chart, device),
+    genreId,
   });
 
 export type Where = Record<
@@ -70,6 +92,9 @@ export type Where = Record<
     topfree?: number;
     toppaid?: number;
     topgrossing?: number;
+    topfreeipad?: number;
+    toppaidipad?: number;
+    topgrossingipad?: number;
     category?: Partial<Record<Chart, number>>;
   }
 >;
@@ -109,6 +134,8 @@ export type KeywordCheck = {
 export type TrendPoint = { t: number; v: number };
 export type Trends = {
   term: string;
+  /** What Google Trends was asked: the term plus "app" ("shop app"), for app-search intent. */
+  query?: string;
   range: string;
   points: TrendPoint[];
   interest: number | null;
@@ -147,3 +174,48 @@ export const syncRestore = (deviceId: string, deviceSecret: string) =>
     deviceId,
     deviceSecret,
   });
+
+// ---- Listing history ----
+
+export type MetaSnapshot = {
+  name: string;
+  developer: string;
+  iconUrl: string | null;
+  iconHash: string | null;
+  description: string;
+  version: string | null;
+  releaseNotes: string | null;
+  releasedAt: string | null;
+  genre: string | null;
+  price: string | null;
+  screenshots: string[];
+  ipadScreenshots: string[];
+};
+export type MetaField =
+  | "icon"
+  | "name"
+  | "developer"
+  | "description"
+  | "version"
+  | "screenshots"
+  | "ipadScreenshots"
+  | "price"
+  | "genre";
+export type MetaChange = { field: MetaField; before: unknown; after: unknown };
+export type MetaEntry = {
+  at: string;
+  first: boolean;
+  changes: MetaChange[];
+  snapshot: MetaSnapshot;
+};
+export type MetaHistory = {
+  appId: number;
+  country: string;
+  since: string | null;
+  checkedAt: string | null;
+  entries: MetaEntry[];
+};
+
+/** The app's App Store listing over time, newest first. Asking also starts daily watching. */
+export const metaHistory = (appId: number, country: string) =>
+  call<MetaHistory>("aso-meta", { action: "history", appId, country });

@@ -32,6 +32,26 @@ struct SettingsView: View {
         @Bindable var model = model
         return Form {
             Section {
+                Picker("Appearance", selection: $model.appearance) {
+                    ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("appearance")
+                HStack(spacing: 10) {
+                    ForEach(DarkTheme.allCases) { theme in
+                        DarkThemeSwatch(theme: theme, selected: model.darkTheme == theme) {
+                            model.darkTheme = theme
+                            if model.appearance == .light { model.appearance = .dark }
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: { Text("Appearance") } footer: {
+                Text("System follows your device. In dark mode the app uses the theme you pick: Black is almost black, Charcoal is a soft near-black, Graphite is a lighter grey.")
+            }
+
+            Section {
                 NavigationLink {
                     CountryList(country: $model.defaultCountry)
                 } label: {
@@ -40,6 +60,17 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("defaultCountry")
             } header: { Text("Store") } footer: { Text("Used for new apps, research and charts. Chart history is recorded in all \(Storefront.all.count) App Store countries.") }
+
+            Section {
+                LabeledContent("SerpApi", value: model.keywordStatus.map { $0.serpapi ? "Connected" : "No key" } ?? "Checking…")
+                LabeledContent("SearchApi", value: model.keywordStatus.map { $0.searchapi ? "Connected" : "No key" } ?? "Checking…")
+                if let s = model.keywordStatus {
+                    LabeledContent("Checks today", value: "\(s.usedToday) of \(s.dailyLimit)")
+                }
+            } header: { Text("Keyword data") } footer: {
+                Text("Search ranks for any app and Google Trends come from SerpApi or SearchApi. Their keys are stored on the server as Supabase secrets (SERPAPI_API_KEY, SEARCHAPI_API_KEY), never in the app.")
+            }
+            .task { await model.loadKeywordStatus() }
 
             Section {
                 Toggle("Back up automatically", isOn: $model.autoBackup)
@@ -163,5 +194,40 @@ struct InfoSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .sheetFrame(width: 480, height: 420)
+    }
+}
+
+/// A mini preview of a dark theme: canvas with two cards, and its name.
+struct DarkThemeSwatch: View {
+    let theme: DarkTheme
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let p = theme.palette
+        Button(action: action) {
+            VStack(spacing: 6) {
+                VStack(spacing: 5) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color(hex: p.card))
+                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: p.border)))
+                            .frame(height: 20)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity)
+                .background(Color(hex: p.canvas), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(theme.title).font(.subheadline.weight(.semibold)).foregroundStyle(DS.text)
+            }
+            .padding(6)
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(selected ? DS.accent : DS.border, lineWidth: 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(theme.title) dark theme")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("theme-\(theme.rawValue)")
     }
 }

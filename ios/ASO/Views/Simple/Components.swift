@@ -101,6 +101,19 @@ struct ChangeLabel: View {
     }
 }
 
+/// Compact change for list rows: arrow and number in a capsule that never wraps.
+/// VoiceOver still reads it in words ("Down 3 places").
+struct ChangeChip: View {
+    let delta: Int?
+    var body: some View {
+        if let d = delta, d != 0, let words = RankWords.change(d) {
+            DeltaBadge(delta: d)
+                .fixedSize()
+                .accessibilityLabel(words)
+        }
+    }
+}
+
 /// One plain-sentence insight with an icon in a tinted circle.
 struct InsightRow: View {
     enum Tone { case up, down, info }
@@ -145,9 +158,11 @@ struct SearchLine: View {
                 HStack(spacing: 8) {
                     Text(keyword.lastChecked == nil ? "Not checked yet" : RankWords.place(keyword.currentPosition))
                         .font(.subheadline).foregroundStyle(DS.textSecondary)
-                    ChangeLabel(delta: keyword.change)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                    ChangeChip(delta: keyword.change)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 8)
             RankPill(position: keyword.currentPosition)
         }

@@ -73,7 +73,7 @@
 }
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.375rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.129 0.042 264.695);
   --card: oklch(1 0 0);
@@ -144,6 +144,51 @@
   --sidebar-ring: oklch(0.551 0.027 264.364);
 }
 
+/*
+ * Dark themes (Settings → Appearance). .dark above is the base; these swap the
+ * surfaces for almost black (default), charcoal or grey. Set by src/lib/aso/theme.ts.
+ */
+.dark,
+.dark[data-dark-theme="black"] {
+  --background: #0a0a0a;
+  --card: #161616;
+  --popover: #161616;
+  --secondary: #1f1f1f;
+  --muted: #1f1f1f;
+  --accent: #1f1f1f;
+  --border: #2a2a2a;
+  --input: #2a2a2a;
+  --sidebar: #111111;
+  --sidebar-accent: #1f1f1f;
+  --sidebar-border: #2a2a2a;
+}
+.dark[data-dark-theme="charcoal"] {
+  --background: #141517;
+  --card: #1c1d20;
+  --popover: #1c1d20;
+  --secondary: #242529;
+  --muted: #242529;
+  --accent: #242529;
+  --border: #303236;
+  --input: #303236;
+  --sidebar: #17181b;
+  --sidebar-accent: #242529;
+  --sidebar-border: #303236;
+}
+.dark[data-dark-theme="graphite"] {
+  --background: #202226;
+  --card: #2a2d32;
+  --popover: #2a2d32;
+  --secondary: #33363c;
+  --muted: #33363c;
+  --accent: #33363c;
+  --border: #42464d;
+  --input: #42464d;
+  --sidebar: #25272b;
+  --sidebar-accent: #33363c;
+  --sidebar-border: #42464d;
+}
+
 @layer base {
   * {
     border-color: var(--color-border);
@@ -152,5 +197,23 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+  }
+}
+
+/* Loading bar sweep (see LoadingBar in components/aso/ui.tsx). */
+@keyframes aso-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.aso-sweep {
+  animation: aso-sweep 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aso-sweep {
+    animation-duration: 3s;
   }
 }

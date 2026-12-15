@@ -25,7 +25,7 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import {
   type Hit, normTerm, parseResults, parseTrends, positionOf, type Provider, providerError, recentInterest, searchURL, TREND_RANGES,
-  type TrendPoint, type TrendRange, trendsURL, validCountry, validTerm, visibility,
+  type TrendPoint, type TrendRange, trendQuery, trendsURL, validCountry, validTerm, visibility,
 } from "./providers.ts";
 
 const H = 3600_000;
@@ -132,7 +132,10 @@ async function history(db: SupabaseClient, body: Record<string, unknown>) {
   });
 }
 
-async function trendsFor(db: SupabaseClient, term: string, country: string, range: TrendRange, allowFetch = true) {
+async function trendsFor(db: SupabaseClient, keyword: string, country: string, range: TrendRange, allowFetch = true) {
+  // Cached and fetched under the app-intent query ("shop app"), so rows stored for the bare term
+  // before this change are never mixed in.
+  const term = trendQuery(keyword);
   const { data: row } = await db.from("aso_keyword_trends").select("provider, fetched_at, points")
     .eq("term", term).eq("country", country).eq("range", range).maybeSingle();
   const maxAge = range === "7d" || range === "30d" ? 24 * H : 72 * H;
@@ -156,7 +159,7 @@ async function trends(db: SupabaseClient, body: Record<string, unknown>) {
   const range = (typeof body.range === "string" && body.range in TREND_RANGES ? body.range : "12m") as TrendRange;
   try {
     const t = await trendsFor(db, normTerm(body.term), body.country, range);
-    return json(200, { term: normTerm(body.term), country: body.country, range, ...t, interest: recentInterest(t!.points) });
+    return json(200, { term: normTerm(body.term), query: trendQuery(body.term), country: body.country, range, ...t, interest: recentInterest(t!.points) });
   } catch (e) {
     const msg = (e as Error).message;
     return json(msg === "no_keys" ? 503 : 502, { error: msg });

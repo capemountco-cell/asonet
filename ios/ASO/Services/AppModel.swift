@@ -14,22 +14,24 @@ final class AppModel {
         var fraction: Double { total == 0 ? 0 : Double(done) / Double(total) }
     }
 
-    /// Top-level destinations: iPhone tabs and Mac sidebar rows.
+    /// Top-level destinations: iPhone tabs and Mac sidebar rows. Settings is a sheet.
     enum Section: String, Hashable, CaseIterable, Identifiable {
-        case today, explore, settings
+        case apps, compare, keywords, charts
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .today: return "Today"
-            case .explore: return "Explore"
-            case .settings: return "Settings"
+            case .apps: return "My apps"
+            case .compare: return "Compare"
+            case .keywords: return "Keywords"
+            case .charts: return "Charts"
             }
         }
         var systemImage: String {
             switch self {
-            case .today: return "sun.max"
-            case .explore: return "magnifyingglass"
-            case .settings: return "gearshape"
+            case .apps: return "square.grid.2x2"
+            case .compare: return "chart.line.uptrend.xyaxis"
+            case .keywords: return "text.magnifyingglass"
+            case .charts: return "list.number"
             }
         }
     }
@@ -83,18 +85,28 @@ final class AppModel {
     let context: ModelContext
     let client: AppStoreClient
 
-    var section: Section = .today
+    var section: Section = .apps
     /// Mac sidebar can also select a tracked app directly.
     var sidebarApp: PersistentIdentifier?
     var paths: [Section: [Route]] = [:]
     /// Mac only: pages pushed on top of the app chosen in the sidebar.
     var appPath: [Route] = []
     var showSettings = false
+    /// Network work in flight anywhere in the app; drives the loading bar.
+    var activeLoads = 0
+    /// Compare screen's starting metric ("chart" or "keyword"); set by launch options.
+    var compareMetric = "chart"
     var chartKind: ChartKind = .topFree
     /// Country override for Research and Charts ("" = default country).
     var marketCountry = ""
     var activeMarketCountry: String { marketCountry.isEmpty ? defaultCountry : marketCountry }
     var chartCategory: AppCategory?
+    /// Games sub-category picked in Charts (only while the category is Games).
+    var chartSubcategory: AppCategory?
+    /// iPhone or iPad charts, shared by Charts, rank history and overlays.
+    var chartDevice: ChartDevice = .iphone
+    /// Genre the Charts list shows: the Games sub-category if one is picked, else the category.
+    var chartGenreId: Int? { chartSubcategory?.id ?? chartCategory?.id }
     /// Time window last picked on an app's Chart ranks tab (shared across apps).
     var rankRange: ChartRange = .h24
     /// Keywords screen filter: nil = all apps.
@@ -120,11 +132,43 @@ final class AppModel {
     var recentSearches: [String] {
         didSet { UserDefaults.standard.set(recentSearches, forKey: Keys.recent) }
     }
+    /// Compare screens saved under a label, newest first. Kept on the device and in the backup.
+    var savedViews: [SavedCompareView] {
+        didSet {
+            if let data = try? WorkspaceBackup.encoder.encode(savedViews) { UserDefaults.standard.set(data, forKey: Keys.savedViews) }
+        }
+    }
+    /// Pinned apps ("appId|country"), first pinned first. Shown above the rest on My apps.
+    /// Screenshot tour only: scroll the chart to its end so auto loading shows.
+    var scrollChartsToEnd = false
+    /// Screenshot tour: open this app's store sheet from the Charts screen.
+    var previewStoreAppId: Int?
+    /// Screenshot tour: open the store sheet's screenshot viewer once it loads.
+    var openScreenshotViewer = false
+    /// Light, dark or follow the device.
+    var appearance: AppearanceMode {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance) }
+    }
+    /// Which dark look to use: black, charcoal or graphite.
+    var darkTheme: DarkTheme {
+        didSet {
+            DarkTheme.current = darkTheme
+            UserDefaults.standard.set(darkTheme.rawValue, forKey: Keys.darkTheme)
+        }
+    }
+    var pinnedApps: [String] {
+        didSet { UserDefaults.standard.set(pinnedApps, forKey: Keys.pinned) }
+    }
+    /// A saved view to load into Compare the next time it appears.
+    var pendingCompareView: SavedCompareView?
+    /// One-off action for the Compare screen from a launch option: "saved", "save" or "reset".
+    var compareAction: String?
     private(set) var identity: DeviceIdentity
 
     private enum Keys {
         static let country = "aso.country", onboarded = "aso.onboarded", autoBackup = "aso.autoBackup"
-        static let lastBackup = "aso.lastBackup", recent = "aso.recentSearches"
+        static let lastBackup = "aso.lastBackup", recent = "aso.recentSearches", savedViews = "aso.compareViews", pinned = "aso.pinnedApps"
+        static let appearance = "aso.appearance", darkTheme = "aso.darkTheme"
     }
 
     init(context: ModelContext, client: AppStoreClient = .shared, defaults: UserDefaults = .standard, identity: DeviceIdentity? = nil) {
@@ -135,6 +179,13 @@ final class AppModel {
         autoBackup = defaults.object(forKey: Keys.autoBackup) as? Bool ?? true
         lastBackup = defaults.object(forKey: Keys.lastBackup) as? Date
         recentSearches = defaults.stringArray(forKey: Keys.recent) ?? []
+        pinnedApps = defaults.stringArray(forKey: Keys.pinned) ?? []
+        appearance = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system
+        let stored = defaults.string(forKey: Keys.darkTheme) ?? ""
+        let theme = DarkTheme(rawValue: stored == "navy" ? "charcoal" : stored) ?? .black
+        darkTheme = theme
+        DarkTheme.current = theme
+        savedViews = defaults.data(forKey: Keys.savedViews).flatMap { try? WorkspaceBackup.decoder.decode([SavedCompareView].self, from: $0) } ?? []
         self.identity = identity ?? DeviceIdentity.loadOrCreate()
     }
 
@@ -166,7 +217,7 @@ final class AppModel {
         paths[target, default: []].append(route)
     }
 
-    /// Opens an app's screen in Today (and, optionally, one of its extra pages on top).
+    /// Opens an app's screen in My apps (and, optionally, one of its extra pages on top).
     func openApp(_ app: TrackedApp, tab: AppTab? = nil) {
         let id = app.persistentModelID
         var extra: [Route] = []
@@ -175,13 +226,13 @@ final class AppModel {
         case .keywords?: extra = [.searches(id)]
         case let t?: extra = [.appTab(id, t)]
         }
-        section = .today
+        section = .apps
         if DS.isMac {
             sidebarApp = id
             appPath = extra
         } else {
             sidebarApp = nil
-            paths[.today] = [.app(id)] + extra
+            paths[.apps] = [.app(id)] + extra
         }
     }
 
@@ -189,7 +240,7 @@ final class AppModel {
     func closeApp() {
         sidebarApp = nil
         appPath = []
-        paths[.today] = []
+        paths[.apps] = []
     }
 
     func trackedApp(_ id: PersistentIdentifier) -> TrackedApp? { apps().first { $0.persistentModelID == id } }
@@ -223,12 +274,21 @@ final class AppModel {
 
     /// Cached histories keyed by app, chart and range.
     var chartHistories: [String: ChartRankHistory] = [:]
+    /// Current chart positions in every storefront, per app id (from the hourly recorder).
+    var countryRanks: [Int: [String: CountryRanks]] = [:]
+    /// Rank histories for any app, tracked or not, keyed by `overlayKey`.
+    var overlayHistories: [String: ChartRankHistory] = [:]
+    /// Keyword ranks and Google Trends from SerpApi / SearchApi, through the aso-keywords function.
+    var keywordStatus: KeywordServerClient.Status?
+    var serverChecks: [String: KeywordServerClient.Check] = [:]
+    var trends: [String: KeywordServerClient.Trends] = [:]
+    var visibility: [String: KeywordServerClient.Visibility] = [:]
 
     static func chartKey(_ app: TrackedApp, _ kind: ChartKind, _ range: ChartRange) -> String {
         "\(app.appId)-\(app.country)-\(kind.rawValue)-\(range.rawValue)"
     }
 
-    private var chartClient: ChartRankClient {
+    var chartClient: ChartRankClient {
         ChartRankClient(endpoint: Config.chartsEndpoint, anonKey: Config.supabasePublishableKey)
     }
 
@@ -251,23 +311,33 @@ final class AppModel {
 
     @discardableResult
     func loadChartHistory(_ app: TrackedApp, kind: ChartKind, range: ChartRange) async throws -> ChartRankHistory {
-        let h = try await chartClient.history(appId: app.appId, country: app.country, chart: kind, range: range, genreId: app.genreId)
-        chartHistories[Self.chartKey(app, kind, range)] = h
+        activeLoads += 1
+        defer { activeLoads -= 1 }
+        let device = chartDevice
+        let h = try await chartClient.history(appId: app.appId, country: app.country, chart: kind, device: device, range: range, genreId: app.genreId)
+        chartHistories[Self.chartKey(app, kind, range) + "-\(device.rawValue)"] = h
         return h
     }
 
     func cachedChartHistory(_ app: TrackedApp, kind: ChartKind, range: ChartRange) -> ChartRankHistory? {
-        chartHistories[Self.chartKey(app, kind, range)]
+        chartHistories[Self.chartKey(app, kind, range) + "-\(chartDevice.rawValue)"]
     }
 
     /// Opens Top Charts on the given chart and category.
     func showChart(_ kind: ChartKind, categoryId: Int?, country: String) {
         chartKind = kind
-        chartCategory = categoryId.flatMap { id in AppCategory.all.first { $0.id == id } }
+        let found = categoryId.flatMap(AppCategory.find)
+        if let found, found.isGameSubcategory {
+            chartCategory = AppCategory.all.first { $0.id == AppCategory.gamesId }
+            chartSubcategory = found
+        } else {
+            chartCategory = found
+            chartSubcategory = nil
+        }
         marketCountry = country == defaultCountry ? "" : country
-        section = .explore
+        section = .charts
         sidebarApp = nil
-        paths[.explore] = []
+        paths[.charts] = []
     }
 
     // MARK: Apps
@@ -355,6 +425,8 @@ final class AppModel {
         let id = app.persistentModelID
         guard refreshing[id] == nil else { return }
         let keywords = app.sortedKeywords
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         refreshing[id] = RefreshProgress(done: 0, total: keywords.count, current: "Updating listing")
         defer { refreshing[id] = nil }
         lastError = nil
@@ -385,6 +457,8 @@ final class AppModel {
 
     func refresh(keyword: TrackedKeyword) async {
         guard let app = keyword.app else { return }
+        activeLoads += 1
+        defer { activeLoads -= 1 }
         do {
             try await check(keyword, in: app, rescore: true)
             lastError = nil
@@ -397,6 +471,13 @@ final class AppModel {
     }
 
     private func check(_ keyword: TrackedKeyword, in app: TrackedApp, rescore: Bool) async throws {
+        if hasKeywordKey, (try? await checkOnServer(keyword, in: app)) != nil {
+            if rescore, let results = try? await client.search(keyword.term, country: app.country) {
+                let reach = await client.suggestReach(keyword.term, country: app.country)
+                apply(score: Scoring.score(KeywordStats(keyword: keyword.term, resultCount: results.count, top10: Array(results.prefix(10)), suggest: reach)), to: keyword)
+            }
+            return
+        }
         let results = try await client.search(keyword.term, country: app.country)
         record(results: results, for: keyword, in: app)
         if rescore {
@@ -407,7 +488,15 @@ final class AppModel {
 
     /// Stores today's ranking (replacing an earlier check from the same day).
     func record(results: [StoreApp], for keyword: TrackedKeyword, in app: TrackedApp, at date: Date = Date()) {
-        let position = Scoring.position(of: app.appId, in: results)
+        var positions: [Int: Int] = [:]
+        for competitor in app.competitors {
+            if let p = Scoring.position(of: competitor.id, in: results) { positions[competitor.id] = p }
+        }
+        record(position: Scoring.position(of: app.appId, in: results), competitors: positions,
+               resultCount: results.count, for: keyword, at: date)
+    }
+
+    func record(position: Int?, competitors: [Int: Int], resultCount: Int, for keyword: TrackedKeyword, at date: Date = Date()) {
         let cal = Calendar.current
         for old in keyword.snapshots where cal.isDate(old.date, inSameDayAs: date) {
             context.delete(old)
@@ -416,12 +505,8 @@ final class AppModel {
         let snap = RankSnapshot(date: date, position: position)
         snap.keyword = keyword
         keyword.snapshots.append(snap)
-        var positions: [Int: Int] = [:]
-        for competitor in app.competitors {
-            if let p = Scoring.position(of: competitor.id, in: results) { positions[competitor.id] = p }
-        }
-        keyword.competitorPositions = positions
-        keyword.resultCount = results.count
+        keyword.competitorPositions = competitors
+        keyword.resultCount = resultCount
         keyword.lastChecked = date
         keyword.lastError = nil
     }
@@ -454,53 +539,63 @@ final class AppModel {
     // MARK: Backup
 
     func makeBackup() -> WorkspaceBackup {
-        WorkspaceBackup(apps: apps().map { app in
-            WorkspaceBackup.App(
-                appId: app.appId, country: app.country, name: app.name, developer: app.developer,
-                iconURL: app.iconURLString, addedAt: app.addedAt, competitorIds: app.competitors.map(\.id),
-                draftTitle: app.draftTitle, draftSubtitle: app.draftSubtitle, draftKeywords: app.draftKeywords,
-                keywords: app.sortedKeywords.map { k in
-                    WorkspaceBackup.Keyword(
-                        term: k.term, addedAt: k.addedAt, volume: k.volume, difficulty: k.difficulty,
-                        opportunity: k.opportunity, resultCount: k.resultCount,
-                        competitorPositions: Dictionary(uniqueKeysWithValues: k.competitorPositions.map { (String($0.key), $0.value) }),
-                        snapshots: k.sortedSnapshots.map { .init(date: $0.date, position: $0.position) })
-                })
-        })
+        WorkspaceBackup(apps: apps().map(backupApp), compareViews: savedViews, pinnedApps: pinnedApps)
+    }
+
+    /// One app with its keywords and history, as the backup stores it.
+    func backupApp(_ app: TrackedApp) -> WorkspaceBackup.App {
+        WorkspaceBackup.App(
+            appId: app.appId, country: app.country, name: app.name, developer: app.developer,
+            iconURL: app.iconURLString, addedAt: app.addedAt, competitorIds: app.competitors.map(\.id),
+            draftTitle: app.draftTitle, draftSubtitle: app.draftSubtitle, draftKeywords: app.draftKeywords,
+            keywords: app.sortedKeywords.map { k in
+                WorkspaceBackup.Keyword(
+                    term: k.term, addedAt: k.addedAt, volume: k.volume, difficulty: k.difficulty,
+                    opportunity: k.opportunity, resultCount: k.resultCount,
+                    competitorPositions: Dictionary(uniqueKeysWithValues: k.competitorPositions.map { (String($0.key), $0.value) }),
+                    snapshots: k.sortedSnapshots.map { .init(date: $0.date, position: $0.position) })
+            })
     }
 
     /// Replaces local data with a backup. Competitor names are re-fetched lazily.
     func importBackup(_ backup: WorkspaceBackup) {
         deleteAll()
-        for a in backup.apps {
-            let stub = StoreApp(id: a.appId, name: a.name, developer: a.developer, iconURL: a.iconURL.flatMap(URL.init(string:)))
-            let app = TrackedApp(app: stub, country: a.country)
-            app.addedAt = a.addedAt
-            app.draftTitle = a.draftTitle
-            app.draftSubtitle = a.draftSubtitle
-            app.draftKeywords = a.draftKeywords
-            app.competitors = a.competitorIds.map { CompetitorRef(id: $0, name: "App \($0)", developer: "", iconURL: nil) }
-            context.insert(app)
-            for k in a.keywords {
-                let keyword = TrackedKeyword(term: k.term)
-                keyword.addedAt = k.addedAt
-                keyword.volume = k.volume
-                keyword.difficulty = k.difficulty
-                keyword.opportunity = k.opportunity
-                keyword.resultCount = k.resultCount
-                keyword.scoredAt = k.volume == nil ? nil : k.addedAt
-                keyword.competitorPositions = Dictionary(uniqueKeysWithValues: k.competitorPositions.compactMap { key, v in Int(key).map { ($0, v) } })
-                keyword.app = app
-                app.keywords.append(keyword)
-                for s in k.snapshots {
-                    let snap = RankSnapshot(date: s.date, position: s.position)
-                    snap.keyword = keyword
-                    keyword.snapshots.append(snap)
-                }
-                keyword.lastChecked = k.snapshots.last?.date
-            }
-        }
+        if let views = backup.compareViews { savedViews = views }
+        if let pins = backup.pinnedApps { pinnedApps = pins }
+        for a in backup.apps { insert(a) }
         save()
+    }
+
+    /// Adds one backed-up app (and its keyword history) to the store.
+    @discardableResult
+    func insert(_ a: WorkspaceBackup.App) -> TrackedApp {
+        let stub = StoreApp(id: a.appId, name: a.name, developer: a.developer, iconURL: a.iconURL.flatMap(URL.init(string:)))
+        let app = TrackedApp(app: stub, country: a.country)
+        app.addedAt = a.addedAt
+        app.draftTitle = a.draftTitle
+        app.draftSubtitle = a.draftSubtitle
+        app.draftKeywords = a.draftKeywords
+        app.competitors = a.competitorIds.map { CompetitorRef(id: $0, name: "App \($0)", developer: "", iconURL: nil) }
+        context.insert(app)
+        for k in a.keywords {
+            let keyword = TrackedKeyword(term: k.term)
+            keyword.addedAt = k.addedAt
+            keyword.volume = k.volume
+            keyword.difficulty = k.difficulty
+            keyword.opportunity = k.opportunity
+            keyword.resultCount = k.resultCount
+            keyword.scoredAt = k.volume == nil ? nil : k.addedAt
+            keyword.competitorPositions = Dictionary(uniqueKeysWithValues: k.competitorPositions.compactMap { key, v in Int(key).map { ($0, v) } })
+            keyword.app = app
+            app.keywords.append(keyword)
+            for s in k.snapshots {
+                let snap = RankSnapshot(date: s.date, position: s.position)
+                snap.keyword = keyword
+                keyword.snapshots.append(snap)
+            }
+            keyword.lastChecked = k.snapshots.last?.date
+        }
+        return app
     }
 
     /// Refreshes listing metadata and competitor names after a restore.

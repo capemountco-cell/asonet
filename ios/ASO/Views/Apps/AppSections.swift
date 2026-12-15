@@ -233,11 +233,14 @@ struct ReviewsSection: View {
     }
 
     private func load() async {
+        model.activeLoads += 1
+        defer { model.activeLoads -= 1 }
         loading = true
         defer { loading = false }
         do {
             reviews = try await model.client.reviews(appId: app.appId, country: app.country)
             error = nil
+        } catch where error.isCancellation {
         } catch {
             self.error = error.localizedDescription
         }
@@ -277,19 +280,13 @@ struct ListingSection: View {
     @Environment(\.openURL) private var openURL
     let app: TrackedApp
     @State private var showFullDescription = false
+    @State private var viewer: ScreenshotSet?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if !app.screenshotURLStrings.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(app.screenshotURLStrings, id: \.self) { s in
-                            AsyncImage(url: URL(string: s)) { $0.resizable().scaledToFit() } placeholder: { DS.cardRaised }
-                                .frame(height: 300)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DS.border))
-                        }
-                    }
+                ScreenshotRow(urls: app.screenshotURLStrings, height: 300) {
+                    viewer = ScreenshotSet(urls: app.screenshotURLStrings, start: $0)
                 }
                 .accessibilityLabel("Screenshots")
             }
@@ -322,11 +319,13 @@ struct ListingSection: View {
                 }
                 .card()
             }
+            ListingHistoryCard(appId: app.appId, country: app.country) { viewer = $0 }
             if let url = app.storeURL {
                 Button { openURL(url) } label: { Label("Open in App Store", systemImage: "arrow.up.right.square") }
                     .buttonStyle(.secondaryTinted)
             }
         }
+        .screenshotViewer($viewer)
     }
 
     @ViewBuilder private func fact(_ label: String, _ value: String?) -> some View {

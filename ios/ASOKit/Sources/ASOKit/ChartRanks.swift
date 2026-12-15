@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// How finely rank history is grouped.
 public enum ChartBucket: String, Codable, Sendable {
@@ -60,12 +63,17 @@ public enum ChartRange: String, CaseIterable, Codable, Sendable, Identifiable {
 
 extension ChartKind {
     /// Chart name used by the `aso-charts` service.
-    public var serviceName: String {
+    public var serviceName: String { serviceName(for: .iphone) }
+
+    /// "topfree", "topfreeipad", ...
+    public func serviceName(for device: ChartDevice) -> String {
+        let base: String
         switch self {
-        case .topFree: return "topfree"
-        case .topPaid: return "toppaid"
-        case .topGrossing: return "topgrossing"
+        case .topFree: base = "topfree"
+        case .topPaid: base = "toppaid"
+        case .topGrossing: base = "topgrossing"
         }
+        return device == .ipad ? base + "ipad" : base
     }
 }
 
@@ -215,13 +223,54 @@ public struct ChartRankClient: Sendable {
         _ = try await send(WatchBody(apps: Array(apps.prefix(50))))
     }
 
-    public func history(appId: Int, country: String, chart: ChartKind, range: ChartRange, genreId: Int?) async throws -> ChartRankHistory {
-        let r = try await send(HistoryBody(appId: appId, country: country, chart: chart.serviceName, range: range.rawValue, genreId: genreId))
+    public func history(appId: Int, country: String, chart: ChartKind, device: ChartDevice = .iphone, range: ChartRange,
+                        genreId: Int?) async throws -> ChartRankHistory {
+        let r = try await send(HistoryBody(appId: appId, country: country, chart: chart.serviceName(for: device), range: range.rawValue, genreId: genreId))
         return Self.history(from: r, range: range)
+    }
+
+    struct ChartBody: Encodable { var action = "chart"; var country: String; var chart: String; var genreId: Int? }
+
+    /// The latest recorded chart (app ids in rank order, to #200 for Top Free) and when it was read.
+    /// Empty when the storefront or chart isn't recorded.
+    public func chart(country: String, kind: ChartKind, device: ChartDevice = .iphone, genreId: Int? = nil) async throws -> (ids: [Int], at: Date?) {
+        var request = try makeRequest(ChartBody(country: country, chart: kind.serviceName(for: device), genreId: genreId))
+        request.timeoutInterval = 20
+        let (data, _) = try await session.data(for: request)
+        return try Self.decodeChart(data)
+    }
+
+    /// Decodes a raw `chart` reply (exposed for tests).
+    public static func decodeChart(_ data: Data) throws -> (ids: [Int], at: Date?) {
+        struct ChartReply: Decodable { var ok: Bool; var error: String?; var ids: [Int]?; var at: Date? }
+        let r = try ChartRankHistory.decoder.decode(ChartReply.self, from: data)
+        guard r.ok else { throw ChartError.server(r.error ?? "Chart is unavailable right now.") }
+        return (r.ids ?? [], r.at)
     }
 
     static func history(from r: Reply, range: ChartRange) -> ChartRankHistory {
         ChartRankHistory(range: range, genreId: r.genreId, watchingSince: r.watchingSince, lastSampledAt: r.lastSampledAt, points: r.points ?? [])
+    }
+
+    struct WhereBody: Encodable { var action = "where"; var appIds: [Int]; var genreIds: [String: Int] }
+
+    /// Each app's position right now in every recorded storefront (from the latest hourly samples).
+    public func whereRanked(appIds: [Int], genreIds: [Int: Int] = [:]) async throws -> [Int: [String: CountryRanks]] {
+        guard !appIds.isEmpty else { return [:] }
+        var request = try makeRequest(WhereBody(appIds: Array(appIds.prefix(12)), genreIds: Dictionary(uniqueKeysWithValues: genreIds.map { (String($0.key), $0.value) })))
+        request.timeoutInterval = 30
+        let (data, _) = try await session.data(for: request)
+        return try Self.decodeWhere(data)
+    }
+
+    /// Decodes a raw `where` reply (exposed for tests).
+    public static func decodeWhere(_ data: Data) throws -> [Int: [String: CountryRanks]] {
+        struct WhereReply: Decodable { var ok: Bool; var error: String?; var apps: [String: [String: CountryRanks]]? }
+        let r = try JSONDecoder().decode(WhereReply.self, from: data)
+        guard r.ok, let apps = r.apps else { throw ChartError.server(r.error ?? "Rankings are unavailable right now.") }
+        var out: [Int: [String: CountryRanks]] = [:]
+        for (k, v) in apps { if let id = Int(k) { out[id] = v } }
+        return out
     }
 
     /// Decodes a raw `history` reply (exposed for tests).
@@ -229,5 +278,49 @@ public struct ChartRankClient: Sendable {
         let r = try ChartRankHistory.decoder.decode(Reply.self, from: data)
         guard r.ok else { throw ChartError.server(r.error ?? "Chart history failed.") }
         return history(from: r, range: range)
+    }
+}
+
+/// An app's top-chart positions in one country right now.
+public struct CountryRanks: Codable, Hashable, Sendable {
+    public struct Category: Codable, Hashable, Sendable {
+        public var topfree: Int?
+        public var toppaid: Int?
+        public var topgrossing: Int?
+    }
+    public var topfree: Int?
+    public var toppaid: Int?
+    public var topgrossing: Int?
+    public var topfreeipad: Int?
+    public var toppaidipad: Int?
+    public var topgrossingipad: Int?
+    public var category: Category?
+
+    public init(topfree: Int? = nil, toppaid: Int? = nil, topgrossing: Int? = nil, category: Category? = nil,
+                topfreeipad: Int? = nil, toppaidipad: Int? = nil, topgrossingipad: Int? = nil) {
+        self.topfree = topfree; self.toppaid = toppaid; self.topgrossing = topgrossing; self.category = category
+        self.topfreeipad = topfreeipad; self.toppaidipad = toppaidipad; self.topgrossingipad = topgrossingipad
+    }
+
+    /// Position in the iPad chart of this kind.
+    public func ipadRank(_ kind: ChartKind) -> Int? {
+        switch kind {
+        case .topFree: return topfreeipad
+        case .topPaid: return toppaidipad
+        case .topGrossing: return topgrossingipad
+        }
+    }
+
+    public func rank(_ kind: ChartKind) -> Int? {
+        switch kind {
+        case .topFree: return topfree
+        case .topPaid: return toppaid
+        case .topGrossing: return topgrossing
+        }
+    }
+    /// The first chart the app is in, free before paid before grossing.
+    public var headline: (kind: ChartKind, rank: Int)? {
+        for k in [ChartKind.topFree, .topPaid, .topGrossing] { if let r = rank(k) { return (k, r) } }
+        return nil
     }
 }

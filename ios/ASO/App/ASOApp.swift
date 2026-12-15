@@ -27,6 +27,8 @@ struct ASOApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .id(model.darkTheme)
+                .preferredColorScheme(model.appearance.scheme)
                 .environment(model)
                 .modelContainer(container)
                 #if os(macOS)
@@ -57,6 +59,8 @@ struct ASOApp: App {
         #if os(macOS)
         Settings {
             SettingsView(embedded: true)
+                .id(model.darkTheme)
+                .preferredColorScheme(model.appearance.scheme)
                 .environment(model)
                 .modelContainer(container)
                 .frame(width: 560, height: 680)
