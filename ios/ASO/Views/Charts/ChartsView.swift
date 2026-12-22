@@ -71,6 +71,7 @@ struct StoreAppSheet: View {
                             Text(d).font(.subheadline).foregroundStyle(DS.textSecondary).lineLimit(10).card()
                         }
                         ListingHistoryCard(appId: app.id, country: country) { viewer = $0 }
+                        SEOCard(appId: app.id)
                         if let note { Label(note, systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(DS.positive) }
                     } else if let error {
                         ErrorNote(message: error) { Task { await load() } }

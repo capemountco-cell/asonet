@@ -4,6 +4,7 @@ import { ExternalLink, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ListingCards } from "@/components/aso/listing";
+import { SeoCard } from "@/components/aso/seo";
 import { ChartRankOverlay, type OverlayApp } from "@/components/aso/overlays";
 import { AppIcon, AppSearch, Card, CountrySelect, Stat } from "@/components/aso/ui";
 import { genreName, lookup, recentReviews, starSplit } from "@/lib/aso/apple";
@@ -259,6 +260,8 @@ function AppPage() {
       </Card>
 
       <ListingCards appId={appId} country={country} />
+
+      <SeoCard appId={appId} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Ratings">

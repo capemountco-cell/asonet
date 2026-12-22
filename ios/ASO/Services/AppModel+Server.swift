@@ -14,6 +14,10 @@ extension AppModel {
         MetaHistoryClient(endpoint: Config.metaEndpoint, anonKey: Config.supabasePublishableKey)
     }
 
+    var seoClient: AppSEOClient {
+        AppSEOClient(endpoint: Config.seoEndpoint, anonKey: Config.supabasePublishableKey)
+    }
+
     /// True once the server reports a SerpApi or SearchApi key.
     var hasKeywordKey: Bool { keywordStatus?.hasKey == true }
 

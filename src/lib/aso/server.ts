@@ -219,3 +219,38 @@ export type MetaHistory = {
 /** The app's App Store listing over time, newest first. Asking also starts daily watching. */
 export const metaHistory = (appId: number, country: string) =>
   call<MetaHistory>("aso-meta", { action: "history", appId, country });
+
+// ---- App Store SEO (DataForSEO, US store) ----
+
+export type SeoMetrics = {
+  pos1: number;
+  pos2to3: number;
+  pos4to10: number;
+  pos11to100: number;
+  keywords: number;
+  searchVolume: number;
+};
+export type SeoKeyword = { keyword: string; volume: number | null; rank: number | null };
+export type SeoCompetitor = {
+  appId: number;
+  sharedKeywords: number;
+  avgPosition: number | null;
+  keywords: number;
+  searchVolume: number;
+};
+export type AppSeo = {
+  country: string;
+  at: string | null;
+  cached?: boolean;
+  metrics: SeoMetrics | null;
+  keywords: SeoKeyword[];
+  competitors: SeoCompetitor[];
+};
+
+/** Keywords the app ranks for with search volume, position bands and competitors. The DataForSEO login stays in Supabase. */
+export const appSeo = (appId: number) => call<AppSeo>("aso-seo", { action: "app", appId });
+
+/** A 402 from aso-seo means the DataForSEO account needs a top-up. */
+export const seoPaused = (e: unknown) => e instanceof ServerError && e.status === 402;
+
+export const top10 = (m: SeoMetrics) => m.pos1 + m.pos2to3 + m.pos4to10;

@@ -320,6 +320,7 @@ struct ListingSection: View {
                 .card()
             }
             ListingHistoryCard(appId: app.appId, country: app.country) { viewer = $0 }
+            SEOCard(appId: app.appId)
             if let url = app.storeURL {
                 Button { openURL(url) } label: { Label("Open in App Store", systemImage: "arrow.up.right.square") }
                     .buttonStyle(.secondaryTinted)
