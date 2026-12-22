@@ -394,7 +394,7 @@ export function UndoToast({
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-6 z-50 mx-auto flex max-w-md items-center justify-between rounded-xl bg-slate-900 py-1 pr-1 pl-4 text-white shadow-lg animate-in slide-in-from-bottom-4 fade-in"
+      className="fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-md items-center justify-between rounded-full bg-slate-900 py-1.5 pr-1.5 pl-5 sm:bottom-6 text-white shadow-lg animate-in slide-in-from-bottom-4 fade-in"
     >
       <span className="text-sm">{message}</span>
       {onUndo && (
