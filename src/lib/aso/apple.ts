@@ -1,6 +1,8 @@
 // Apple's public App Store endpoints. All of them send `Access-Control-Allow-Origin: *`, so the web
 // app calls them straight from the browser: no server, no key.
 
+import { tracked } from "./activity";
+
 export type StoreApp = {
   id: number;
   name: string;
@@ -22,11 +24,16 @@ export const CHART_LABEL: Record<Chart, string> = {
   toppaid: "Top paid",
   topgrossing: "Grossing",
 };
-const FEED: Record<Chart, string> = {
-  topfree: "topfreeapplications",
-  toppaid: "toppaidapplications",
-  topgrossing: "topgrossingapplications",
-};
+export type Device = "iphone" | "ipad";
+export const DEVICE_LABEL: Record<Device, string> = { iphone: "iPhone", ipad: "iPad" };
+/** Apple's feed name, e.g. "topfreeipadapplications". */
+export const feedName = (chart: Chart, device: Device = "iphone") =>
+  `${chart}${device === "ipad" ? "ipad" : ""}applications`;
+/** The chart service's name, e.g. "topfreeipad". */
+export const serviceChart = (chart: Chart, device: Device = "iphone") =>
+  device === "ipad" ? `${chart}ipad` : chart;
+/** Top Free is recorded from the App Store's chart page (to #200); paid and grossing feeds stop at #100. */
+export const chartDepth = (chart: Chart) => (chart === "topfree" ? 200 : 100);
 
 export const GENRES: { id: number; name: string }[] = [
   { id: 6000, name: "Business" },
@@ -55,8 +62,30 @@ export const GENRES: { id: number; name: string }[] = [
   { id: 6026, name: "Developer Tools" },
   { id: 6027, name: "Graphics & Design" },
 ];
+export const GAMES = 6014;
+/** Games sub-categories, alphabetically. */
+export const GAME_GENRES: { id: number; name: string }[] = [
+  { id: 7001, name: "Action" },
+  { id: 7002, name: "Adventure" },
+  { id: 7004, name: "Board" },
+  { id: 7005, name: "Card" },
+  { id: 7006, name: "Casino" },
+  { id: 7003, name: "Casual" },
+  { id: 7007, name: "Dice" },
+  { id: 7008, name: "Educational" },
+  { id: 7009, name: "Family" },
+  { id: 7011, name: "Music" },
+  { id: 7012, name: "Puzzle" },
+  { id: 7013, name: "Racing" },
+  { id: 7014, name: "Role Playing" },
+  { id: 7015, name: "Simulation" },
+  { id: 7016, name: "Sports" },
+  { id: 7017, name: "Strategy" },
+  { id: 7018, name: "Trivia" },
+  { id: 7019, name: "Word" },
+];
 export const genreName = (id: number | null | undefined) =>
-  GENRES.find((g) => g.id === id)?.name ?? "Category";
+  GENRES.find((g) => g.id === id)?.name ?? GAME_GENRES.find((g) => g.id === id)?.name ?? "Category";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function toStoreApp(r: any): StoreApp | null {
@@ -77,7 +106,11 @@ export function toStoreApp(r: any): StoreApp | null {
   };
 }
 
-async function getJSON(url: string, tries = 2): Promise<any> {
+function getJSON(url: string, tries = 2): Promise<any> {
+  return tracked(() => fetchJSON(url, tries));
+}
+
+async function fetchJSON(url: string, tries: number): Promise<any> {
   let last: unknown;
   for (let i = 0; i < tries; i++) {
     try {
@@ -134,15 +167,27 @@ export type ChartRow = {
   genre: string;
 };
 
+/** Chart rows for app ids in rank order; ids the lookup doesn't know are left out, ranks unchanged. */
+export function rowsFromIds(ids: number[], apps: StoreApp[]): ChartRow[] {
+  const byId = new Map(apps.map((a) => [a.id, a]));
+  return ids.flatMap((id, i) => {
+    const a = byId.get(id);
+    return a
+      ? [{ rank: i + 1, id, name: a.name, developer: a.developer, icon: a.icon, genre: a.genre }]
+      : [];
+  });
+}
+
 export async function topChart(
   country: string,
   chart: Chart,
   genre = 0,
   limit = 100,
+  device: Device = "iphone",
 ): Promise<ChartRow[]> {
   const g = genre ? `/genre=${genre}` : "";
   const data = await getJSON(
-    `https://itunes.apple.com/${country}/rss/${FEED[chart]}/limit=${limit}${g}/json`,
+    `https://itunes.apple.com/${country}/rss/${feedName(chart, device)}/limit=${limit}${g}/json`,
   );
   let entries = data?.feed?.entry ?? [];
   if (!Array.isArray(entries)) entries = [entries];

@@ -5,9 +5,11 @@
 // with an App Store (aso_chart_countries, 174 of them) is sampled once an hour. The downloading
 // happens in the database: pg_cron runs aso_chart_tick() every 20 seconds, which reads a few feeds
 // (aso_chart_state.feeds_per_tick) for the storefront whose pass is under way (aso_chart_pass),
-// so Apple sees a steady, modest request rate from one address. A pass reads the three overall
-// charts (free, paid, grossing; up to 100 apps each), watched apps' categories, and once a day
-// (aso_chart_state.full_every_hours) all 25 categories: 78 charts. If Apple turns a request away
+// so Apple sees a steady, modest request rate from one address. A pass reads the overall charts for
+// iPhone and iPad (free, paid, grossing), watched apps' categories, and once a day
+// (aso_chart_state.full_every_hours) every category and the 18 Games sub-categories on both: 264
+// charts. Top Free comes from the App Store's chart page, which runs to #200 (frames.ts
+// appIdsFromChartPage); paid and grossing come from Apple's RSS feeds, which stop at #100. If Apple turns a request away
 // the tick pauses (aso_chart_state.cooldown_until). When a pass is done the tick sends the app ids
 // to `ingest`, which stores them as one gzip-packed frame in aso_chart_frames, only when something
 // changed (Apple refreshes roughly every 3 hours); `complete` marks frames whose category charts
@@ -19,6 +21,7 @@
 //
 // Actions (POST JSON):
 //   watch   { apps: [{ appId, country, genreId }] }  start tracking (copies history, samples now)
+//   chart   { country, chart, genreId? }  the latest stored list (to #200 for Top Free): { ids, at }
 //   history { appId, country, chart, range, genreId? }
 //           range: "24h" | "48h" | "72h" | "7d" (hourly points), "30d" | "90d" (daily),
 //                  "1y" (weekly); legacy "hour" | "day" | "week" still accepted
@@ -30,14 +33,17 @@
 //           with background: true it answers at once and saves the outcome in aso_chart_countries.last_result
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import {
-  appIdsFromFeed, type Chart, CHARTS, decode, encodeDelta, encodeKeyframe, type Frame, fromHex, GENRES, pack, ranksFrom, sameFrame,
-  SCOPES, toHex, unpack,
+  ALL_CHARTS, appIdsFromChartPage, appIdsFromFeed, CATEGORY_GENRES, type Chart, chartPageURL, CHARTS, decode, encodeDelta,
+  encodeKeyframe, type Frame, fromHex, isDeepChart, pack, ranksFrom, sameFrame, scopeIndex, SCOPES, toHex, unpack,
 } from "./frames.ts";
 
 const FEED: Record<Chart, string> = {
   topfree: "topfreeapplications",
   toppaid: "toppaidapplications",
   topgrossing: "topgrossingapplications",
+  topfreeipad: "topfreeipadapplications",
+  toppaidipad: "toppaidipadapplications",
+  topgrossingipad: "topgrossingipadapplications",
 };
 const H = 3600_000, D = 86_400_000;
 const RANGES: Record<string, { bucket: string; ms: number }> = {
@@ -75,6 +81,20 @@ type Pass = { seen: Record<string, number>; refused: number; stopped: boolean };
 
 /** App ids in chart order, or null when Apple's feed couldn't be read. */
 async function fetchChart(country: string, chart: Chart, genre: number, pass: Pass): Promise<number[] | null> {
+  if (isDeepChart(chart) && !pass.stopped) {
+    try {
+      const res = await fetch(chartPageURL(country, chart, genre), { signal: AbortSignal.timeout(10_000) });
+      pass.seen[`page ${res.status}`] = (pass.seen[`page ${res.status}`] ?? 0) + 1;
+      if (res.ok) {
+        const ids = appIdsFromChartPage(await res.text());
+        if (ids.length) return ids;
+      } else await res.body?.cancel();
+    } catch {
+      pass.seen["page error"] = (pass.seen["page error"] ?? 0) + 1;
+    }
+  }
+  // Apple's iPad Top Free feed is a different list from the App Store's iPad chart: don't mix them.
+  if (chart === "topfreeipad") return null;
   const g = genre ? `/genre=${genre}` : "";
   const url = `https://itunes.apple.com/${country}/rss/${FEED[chart]}/limit=200${g}/json`;
   for (let attempt = 0; attempt < 2 && !pass.stopped; attempt++) {
@@ -198,7 +218,7 @@ type Job = { chart: Chart; genre: number };
 async function collectCountry(db: SupabaseClient, country: string, full: boolean, categories: boolean) {
   const watched = await watchedIn(db, country);
   const genres = new Set(watched.map((w) => w.genre_id));
-  const extra = [...genres].filter((g) => !GENRES.includes(g)).flatMap((genre) => CHARTS.map((chart) => ({ chart, genre })));
+  const extra = [...genres].filter((g) => !CATEGORY_GENRES.includes(g)).flatMap((genre) => CHARTS.map((chart) => ({ chart, genre })));
   const main = SCOPES.filter((s) => (full && categories) || s.genre === 0 || genres.has(s.genre));
   const jobs: Job[] = full || watched.length ? [...main, ...extra] : [];
   const results = new Map<string, number[] | null>();
@@ -218,7 +238,7 @@ async function record(
   watched?: Array<{ app_id: number; genre_id: number }>,
 ) {
   const mine = new Set((watched ?? await watchedIn(db, country)).map((w) => Number(w.app_id)));
-  const extra = jobs.filter((j) => !GENRES.includes(j.genre) && j.genre !== 0);
+  const extra = jobs.filter((j) => !CATEGORY_GENRES.includes(j.genre) && j.genre !== 0);
   const at = new Date();
   const stamp = at.toISOString();
   const rows: Array<Record<string, unknown>> = [];
@@ -237,8 +257,10 @@ async function record(
   let frame = null;
   if (full) {
     const charts = SCOPES.map((s) => results.get(key(s.chart, s.genre)) ?? null);
-    // Complete when every category chart was read in this pass.
-    const complete = categories && SCOPES.every((s, i) => s.genre === 0 || charts[i] !== null);
+    // Complete when every iPhone category chart was read in this pass. iPad Top Free is only read from the
+    // App Store's (rate-limited) chart page, so an unread iPad chart keeps its last order without
+    // holding back the frame.
+    const complete = categories && SCOPES.every((s, i) => s.genre === 0 || s.chart.endsWith("ipad") || charts[i] !== null);
     frame = await saveFrame(db, country, at, charts, complete);
   }
   return { country, categories, charts: jobs.length, read, failed: jobs.length - read, recorded: rows.length, frame };
@@ -250,7 +272,7 @@ function parseResults(raw: unknown): { jobs: Job[]; results: Map<string, number[
   const jobs: Job[] = [];
   const results = new Map<string, number[] | null>();
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    const m = /^(topfree|toppaid|topgrossing):(\d+)$/.exec(k);
+    const m = /^((?:topfree|toppaid|topgrossing)(?:ipad)?):(\d+)$/.exec(k);
     if (!m) return null;
     const genre = Number(m[2]);
     if (genre !== 0 && !validGenre(genre)) return null;
@@ -375,7 +397,7 @@ Deno.serve(async (req) => {
       backfilled += await backfill(db, r.app_id, r.country, r.genre_id, store);
       // A recorded storefront sampled in the last 45 minutes is already current.
       const fresh = last !== null && Date.now() - Date.parse(last) < MIN_RESAMPLE_MS;
-      if (!fresh || !GENRES.includes(r.genre_id)) sampleNow.add(r.country);
+      if (!fresh || !CATEGORY_GENRES.includes(r.genre_id)) sampleNow.add(r.country);
     }
     const sampled = [];
     for (const c of sampleNow) sampled.push(await collectCountry(db, c, false, false));
@@ -405,11 +427,11 @@ Deno.serve(async (req) => {
         if (!at || r.captured_at > at) at = r.captured_at;
         const entry: Record<string, unknown> = {};
         const category: Record<string, number> = {};
-        for (const chart of CHARTS) {
-          const i = f[SCOPES.findIndex((s) => s.chart === chart && s.genre === 0)]?.indexOf(k) ?? -1;
+        for (const chart of ALL_CHARTS) {
+          const i = f[scopeIndex(chart, 0)]?.indexOf(k) ?? -1;
           if (i >= 0) entry[chart] = i + 1;
           if (g) {
-            const si = SCOPES.findIndex((s) => s.chart === chart && s.genre === g);
+            const si = scopeIndex(chart, g);
             const j = si >= 0 ? f[si]?.indexOf(k) ?? -1 : -1;
             if (j >= 0) category[chart] = j + 1;
           }
@@ -421,9 +443,30 @@ Deno.serve(async (req) => {
     return json(200, { ok: true, at, apps });
   }
 
+  if (body.action === "chart") {
+    const { country, chart } = body;
+    const genre = body.genreId === undefined || body.genreId === null || body.genreId === 0 ? 0 : body.genreId;
+    if (!validCountry(country) || !(ALL_CHARTS as readonly string[]).includes(chart as string) || (genre !== 0 && !validGenre(genre))) {
+      return json(400, { ok: false, error: "Invalid request." });
+    }
+    const s = scopeIndex(chart as string, genre as number);
+    if (s < 0) return json(200, { ok: true, ids: [], at: null, recorded: false });
+    const { data: latest } = await db.from("aso_chart_frames").select("id, captured_at, base_id, data")
+      .eq("country", country).order("captured_at", { ascending: false }).limit(1);
+    const row = (latest?.[0] ?? null) as FrameRow | null;
+    if (!row) return json(200, { ok: true, ids: [], at: null, recorded: true });
+    const f = (await decodeRows(db, [row])).get(row.id);
+    const keys = f?.[s] ?? [];
+    const { data: ids } = keys.length ? await db.rpc("aso_chart_app_ids", { p_keys: keys }) : { data: [] };
+    const store = (await enabledCountries(db)).get(country as string);
+    // Category charts are read once a day; overall charts every hour.
+    const at = genre === 0 ? store?.last_sampled_at ?? row.captured_at : store?.last_full_at ?? row.captured_at;
+    return json(200, { ok: true, ids: (ids ?? []).map(Number), at, recorded: true });
+  }
+
   if (body.action === "history") {
     const { appId, country, chart, range } = body;
-    if (!validApp(appId) || !validCountry(country) || !CHARTS.includes(chart as Chart) || typeof range !== "string" || !RANGES[range]) {
+    if (!validApp(appId) || !validCountry(country) || !(ALL_CHARTS as readonly string[]).includes(chart as string) || typeof range !== "string" || !RANGES[range]) {
       return json(400, { ok: false, error: "Invalid request." });
     }
     const r = RANGES[range];

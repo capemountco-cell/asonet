@@ -41,6 +41,7 @@ struct StoreAppSheet: View {
     @State private var error: String?
     @State private var note: String?
     @State private var showRivalPicker = false
+    @State private var viewer: ScreenshotSet?
 
     var body: some View {
         NavigationStack {
@@ -63,20 +64,14 @@ struct StoreAppSheet: View {
                             }
                         }
                         if !app.screenshotURLs.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(app.screenshotURLs, id: \.self) { url in
-                                        AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { DS.cardRaised }
-                                            .frame(height: 280)
-                                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DS.border))
-                                    }
-                                }
-                            }
+                            let shots = app.screenshotURLs.map(\.absoluteString)
+                            ScreenshotRow(urls: shots, height: 280) { viewer = ScreenshotSet(urls: shots, start: $0) }
                         }
                         if let d = app.description, !d.isEmpty {
                             Text(d).font(.subheadline).foregroundStyle(DS.textSecondary).lineLimit(10).card()
                         }
+                        ListingHistoryCard(appId: app.id, country: country) { viewer = $0 }
+                        SEOCard(appId: app.id)
                         if let note { Label(note, systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(DS.positive) }
                     } else if let error {
                         ErrorNote(message: error) { Task { await load() } }
@@ -91,7 +86,7 @@ struct StoreAppSheet: View {
                 if let app {
                     HStack(spacing: 10) {
                         let isTracked = apps.contains { $0.appId == app.id && $0.country == country }
-                        Button(isTracked ? "Tracked" : "Track as my app") {
+                        Button(isTracked ? "Tracked" : "Track App") {
                             let t = model.addApp(app, country: country)
                             note = "Now tracking \(app.name)"
                             Task { await model.refresh(t, force: true) }
@@ -124,8 +119,15 @@ struct StoreAppSheet: View {
                 }
             }
         }
-        .task { await load() }
-        .sheetFrame(width: 620, height: 720)
+        .screenshotViewer($viewer)
+        .task {
+            await load()
+            if model.openScreenshotViewer, let shots = app?.screenshotURLs, !shots.isEmpty {
+                model.openScreenshotViewer = false
+                viewer = ScreenshotSet(urls: shots.map(\.absoluteString), start: min(1, shots.count - 1))
+            }
+        }
+        .sheetFrame(width: 620, height: 760)
     }
 
     private func addRival(to mine: TrackedApp, _ rival: StoreApp) {
@@ -134,7 +136,10 @@ struct StoreAppSheet: View {
     }
 
     private func load() async {
+        model.activeLoads += 1
+        defer { model.activeLoads -= 1 }
         do { app = try await model.client.lookup(id: appId, country: country); error = nil }
-        catch { self.error = error.localizedDescription }
+        catch where !error.isCancellation { self.error = error.localizedDescription }
+        catch {}
     }
 }

@@ -122,7 +122,7 @@ struct MetadataEditor: View {
                     .background(DS.accent.opacity(0.12), in: Capsule())
             }
             .padding(12)
-            .background(DS.cardRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(DS.cardRaised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .card()
     }

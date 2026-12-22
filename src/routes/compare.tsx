@@ -1,12 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
-import { useState } from "react";
+import { Bookmark, Plus, RotateCcw } from "lucide-react";
+import { useCallback, useState } from "react";
 
-import { ChartRankOverlay, KeywordRankOverlay, type OverlayApp } from "@/components/aso/overlays";
+import {
+  ChartRankOverlay,
+  KeywordRankOverlay,
+  type ChartSettings,
+  type OverlayApp,
+} from "@/components/aso/overlays";
+import {
+  chartToKind,
+  kindToChart,
+  SavedViewsDialog,
+  SaveViewDialog,
+  toWebRange,
+  UndoToast,
+} from "@/components/aso/savedViews";
 import { AppIcon, AppSearch, Card, CountrySelect, Segmented } from "@/components/aso/ui";
 import { lookup } from "@/lib/aso/apple";
-import { normTerm, useWorkspace } from "@/lib/aso/workspace";
+import { normTerm, useWorkspace, type SavedView } from "@/lib/aso/workspace";
 
 type Search = {
   apps?: string | undefined;
@@ -14,6 +27,8 @@ type Search = {
   term?: string | undefined;
   country?: string | undefined;
   countries?: string | undefined;
+  /** The saved view this screen was opened from. */
+  view?: string | undefined;
 };
 
 export const Route = createFileRoute("/compare")({
@@ -24,6 +39,7 @@ export const Route = createFileRoute("/compare")({
       term?: unknown;
       country?: unknown;
       countries?: unknown;
+      view?: unknown;
     };
     return {
       apps: typeof s.apps === "string" || typeof s.apps === "number" ? String(s.apps) : undefined,
@@ -32,6 +48,7 @@ export const Route = createFileRoute("/compare")({
       country:
         typeof s.country === "string" && /^[a-z]{2}$/.test(s.country) ? s.country : undefined,
       countries: typeof s.countries === "string" ? s.countries : undefined,
+      view: typeof s.view === "string" ? s.view : undefined,
     };
   },
   head: () => ({
@@ -65,16 +82,64 @@ function Compare() {
     enabled: ids.length > 0,
     staleTime: 30 * 60_000,
   });
+  const views = ws.compareViews ?? [];
+  const loaded = views.find((v) => v.id === s.view);
+  const [settings, setSettings] = useState<ChartSettings | null>(null);
+  const [loadToken, setLoadToken] = useState(0);
+  const [undo, setUndo] = useState<{ apps: string; view?: string | undefined; n: number } | null>(
+    null,
+  );
+  const [saving, setSaving] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const clearUndo = useCallback(() => setUndo(null), []);
   const apps: OverlayApp[] = ids.map((id) => {
     const a = info.data?.find((x) => x.id === id);
     const w = ws.apps.find((x) => x.appId === id);
+    const v = loaded?.apps.find((x) => x.id === id);
     return {
       id,
-      name: a?.name ?? w?.name ?? `App ${id}`,
-      icon: a?.icon ?? w?.iconURL,
-      genreId: a?.genreId ?? w?.genreId,
+      name: a?.name ?? w?.name ?? v?.name ?? `App ${id}`,
+      icon: a?.icon ?? w?.iconURL ?? v?.iconURL,
+      genreId: a?.genreId ?? w?.genreId ?? v?.genreId,
     };
   });
+  /** One tap clears every app; Undo puts them back. */
+  const reset = () => {
+    setUndo({ apps: s.apps ?? "", view: s.view, n: ids.length });
+    set({ apps: undefined, view: undefined });
+  };
+  const openView = (v: SavedView) => {
+    setBrowsing(false);
+    setUndo(null);
+    setLoadToken((t) => t + 1);
+    setTermDraft(v.term ?? "");
+    const extra = v.extraCountries.filter((c) => c !== v.country);
+    nav({
+      search: {
+        apps: v.apps.map((a) => a.id).join(",") || undefined,
+        metric: v.metric === "keyword" ? "keyword" : "charts",
+        term: v.term ?? undefined,
+        country: v.country,
+        countries: extra.length ? [v.country, ...extra].join(",") : undefined,
+        view: v.id,
+      },
+    });
+  };
+  const draft: Omit<SavedView, "id" | "label" | "savedAt"> = {
+    metric: metric === "keyword" ? "keyword" : "chart",
+    country,
+    extraCountries: countries.filter((c) => c !== country),
+    term: s.term ?? null,
+    chartKind: chartToKind(settings?.chart ?? "topfree"),
+    category: settings?.scope === "category",
+    range: settings?.range ?? "7d",
+    apps: apps.map((a) => ({
+      id: a.id,
+      name: a.name,
+      iconURL: a.icon ?? null,
+      genreId: a.genreId ?? null,
+    })),
+  };
   const setApps = (next: number[]) => set({ apps: next.join(",") || undefined });
   const add = (id: number) => !ids.includes(id) && setApps([...ids, id]);
   const remove = (id: number) => setApps(ids.filter((x) => x !== id));
@@ -92,6 +157,26 @@ function Compare() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setBrowsing(true)}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted"
+          >
+            <Bookmark className={`size-4 ${views.length ? "fill-primary text-primary" : ""}`} />
+            Saved views
+            {views.length > 0 && (
+              <span className="rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground">
+                {views.length}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setSaving(true)}
+            disabled={ids.length === 0}
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-40"
+          >
+            <Bookmark className="size-4" />
+            {loaded ? "Save changes" : "Save view"}
+          </button>
           <Segmented
             label="Measure"
             value={metric}
@@ -108,7 +193,43 @@ function Compare() {
         </div>
       </div>
 
-      <Card title="Apps">
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            Apps
+            {ids.length > 0 && (
+              <span className="text-sm font-normal text-muted-foreground">
+                {ids.length} on the chart
+              </span>
+            )}
+            {loaded && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+                <Bookmark className="size-3 fill-current" />
+                {loaded.label}
+              </span>
+            )}
+          </span>
+        }
+        action={
+          ids.length > 0 ? (
+            <button
+              onClick={reset}
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+            >
+              <RotateCcw className="size-4" />
+              Reset
+            </button>
+          ) : views.length > 0 ? (
+            <button
+              onClick={() => setBrowsing(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary/10 px-4 text-sm font-semibold text-primary"
+            >
+              <Bookmark className="size-4" />
+              Open a saved view
+            </button>
+          ) : undefined
+        }
+      >
         <AppSearch
           country={country}
           placeholder="Add any app: search or paste an App Store link"
@@ -149,6 +270,17 @@ function Compare() {
       ) : metric === "charts" ? (
         <Card title="Top-chart rank">
           <ChartRankOverlay
+            key={`${loaded?.id ?? "none"}-${loadToken}`}
+            initial={
+              loaded
+                ? {
+                    chart: kindToChart(loaded.chartKind),
+                    scope: loaded.category ? "category" : "overall",
+                    range: toWebRange(loaded.range),
+                  }
+                : undefined
+            }
+            onSettingsChange={setSettings}
             apps={apps}
             countries={countries}
             onRemoveApp={remove}
@@ -220,6 +352,34 @@ function Compare() {
             </p>
           )}
         </Card>
+      )}
+
+      <SaveViewDialog
+        open={saving}
+        onOpenChange={setSaving}
+        draft={draft}
+        existing={loaded}
+        onSaved={(v) => {
+          setSaving(false);
+          if (v.id !== s.view) set({ view: v.id });
+        }}
+      />
+      <SavedViewsDialog
+        open={browsing}
+        onOpenChange={setBrowsing}
+        views={views}
+        currentId={loaded?.id}
+        onOpen={openView}
+      />
+      {undo && (
+        <UndoToast
+          message={`Cleared ${undo.n} app${undo.n === 1 ? "" : "s"}`}
+          onUndo={() => {
+            set({ apps: undo.apps || undefined, view: undo.view });
+            setUndo(null);
+          }}
+          onDone={clearUndo}
+        />
       )}
     </div>
   );

@@ -126,8 +126,10 @@ struct KeywordAnalysisView: View {
     }
 
     private func load() async {
+        model.activeLoads += 1
+        defer { model.activeLoads -= 1 }
         error = nil
-        do { analysis = try await model.client.analyze(term, country: country) } catch { self.error = error.localizedDescription }
+        do { analysis = try await model.client.analyze(term, country: country) } catch where !error.isCancellation { self.error = error.localizedDescription } catch {}
     }
 
     private func trackTapped() {

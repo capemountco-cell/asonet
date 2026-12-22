@@ -32,7 +32,7 @@ struct ChartRanksSection: View {
             tableCard
             footer
         }
-        .task(id: "\(chart.rawValue)-\(range.rawValue)") {
+        .task(id: "\(chart.rawValue)-\(range.rawValue)-\(model.chartDevice.rawValue)") {
             selectedDate = nil
             showAllRows = false
             await load()
@@ -45,6 +45,7 @@ struct ChartRanksSection: View {
         do {
             try await model.loadChartHistory(app, kind: chart, range: range)
             error = nil
+        } catch where error.isCancellation {
         } catch {
             self.error = "Couldn't load chart history. \(error.localizedDescription)"
         }
@@ -65,6 +66,11 @@ struct ChartRanksSection: View {
                     ForEach(ChartKind.allCases) { k in
                         Chip(title: "Top \(k.title)", isSelected: chart == k) { kind = k }
                     }
+                    Divider().frame(height: 24)
+                    ForEach(ChartDevice.allCases) { d in
+                        Chip(title: d.title, isSelected: model.chartDevice == d) { model.chartDevice = d }
+                            .accessibilityIdentifier("chart-device-\(d.rawValue)")
+                    }
                     if loading { ProgressView().controlSize(.small).padding(.leading, 4) }
                 }
             }
@@ -75,7 +81,7 @@ struct ChartRanksSection: View {
 
     private var kpis: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            KPITile(label: "Overall · Top \(chart.title)", value: rankText(category: false), delta: history?.windowChange(category: false),
+            KPITile(label: "\(model.chartDevice.title) · Top \(chart.title)", value: rankText(category: false), delta: history?.windowChange(category: false),
                     footnote: footnote(category: false), systemImage: "chart.line.uptrend.xyaxis")
             KPITile(label: app.categoryName, value: rankText(category: true), delta: history?.windowChange(category: true),
                     footnote: footnote(category: true), systemImage: "square.grid.2x2", tint: DS.series[1])
@@ -89,7 +95,7 @@ struct ChartRanksSection: View {
     private func rankText(category: Bool) -> String {
         guard let history else { return "—" }
         if let r = history.current(category: category) { return "#\(r)" }
-        return history.isUnranked(category: category) ? "100+" : "—"
+        return history.isUnranked(category: category) ? "\(chart.depth)+" : "—"
     }
 
     private func footnote(category: Bool) -> String {
@@ -97,7 +103,7 @@ struct ChartRanksSection: View {
         if history.current(category: category) != nil {
             return history.windowChange(category: category) == nil ? "now" : "over \(range.title)"
         }
-        return history.isUnranked(category: category) ? "not in top 100" : "no samples yet"
+        return history.isUnranked(category: category) ? "not in top \(chart.depth)" : "no samples yet"
     }
 
     // MARK: Chart
@@ -278,7 +284,7 @@ struct ChartRanksSection: View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text(title).font(.caption2).foregroundStyle(DS.textSecondary).lineLimit(1)
-            Text(p.map { rankLabel($0) } ?? "100+").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(DS.text)
+            Text(p.map { rankLabel($0) } ?? "\(chart.depth)+").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(DS.text)
         }
     }
 
@@ -289,7 +295,7 @@ struct ChartRanksSection: View {
     private var emptyMessage: String {
         guard let history else { return loading ? "Loading chart history…" : "No chart history yet." }
         if history.lastSampledAt == nil { return "Sampling has started. The first hourly snapshot appears within the hour." }
-        return "\(app.name) isn't in the top 100 \(chart.title.lowercased()) apps overall or in \(app.categoryName) in the \(range.periodLabel). It's checked every hour."
+        return "\(app.name) isn't in the top \(chart.depth) \(chart.title.lowercased()) apps overall or in \(app.categoryName) in the \(range.periodLabel). It's checked every hour."
     }
 
     // MARK: Table

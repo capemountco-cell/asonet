@@ -3,6 +3,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ExternalLink, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { ListingCards } from "@/components/aso/listing";
+import { SeoCard } from "@/components/aso/seo";
 import { ChartRankOverlay, type OverlayApp } from "@/components/aso/overlays";
 import { AppIcon, AppSearch, Card, CountrySelect, Stat } from "@/components/aso/ui";
 import { genreName, lookup, recentReviews, starSplit } from "@/lib/aso/apple";
@@ -175,7 +177,7 @@ function AppPage() {
         <Stat
           label={`Rank today ${flag(country)}`}
           value={where.isLoading ? "…" : rankText(todayRank)}
-          note={todayChart ?? "Not in the top 100"}
+          note={todayChart ?? "Not charting"}
         />
         <Stat
           label="Rating"
@@ -185,7 +187,7 @@ function AppPage() {
         <Stat
           label="Charting in"
           value={where.isLoading ? "…" : `${rows.length} of 174`}
-          note="countries, overall top 100"
+          note="countries, overall charts"
         />
         <Stat
           label="Keyword visibility"
@@ -256,6 +258,10 @@ function AppPage() {
           </div>
         )}
       </Card>
+
+      <ListingCards appId={appId} country={country} />
+
+      <SeoCard appId={appId} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Ratings">

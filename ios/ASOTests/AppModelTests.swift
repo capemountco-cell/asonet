@@ -143,28 +143,28 @@ final class AppModelTests: XCTestCase {
         let model = try makeModel()
         let app = model.addApp(storeApp(42), country: "us", seedKeywords: false)
         let id = app.persistentModelID
-        model.section = .explore
+        model.section = .charts
         model.openApp(app)
-        XCTAssertEqual(model.section, .today)
+        XCTAssertEqual(model.section, .apps)
         if DS.isMac {
             XCTAssertEqual(model.sidebarApp, id)
-            XCTAssertEqual(model.path(for: .today), [])
+            XCTAssertEqual(model.path(for: .apps), [])
         } else {
-            XCTAssertEqual(model.path(for: .today), [.app(id)])
+            XCTAssertEqual(model.path(for: .apps), [.app(id)])
         }
-        func stack() -> [AppModel.Route] { DS.isMac ? model.appPath : model.path(for: .today) }
+        func stack() -> [AppModel.Route] { DS.isMac ? model.appPath : model.path(for: .apps) }
         model.openApp(app, tab: .keywords)
         XCTAssertEqual(stack().last, .searches(id))
         model.openApp(app, tab: .metadata)
         XCTAssertEqual(stack().last, .appTab(id, .metadata))
         model.open(.keyword(id))
         XCTAssertEqual(stack().count, DS.isMac ? 2 : 3)
-        model.open(.research("habit tracker"), in: .explore)
-        XCTAssertEqual(model.section, .explore)
+        model.open(.research("habit tracker"), in: .charts)
+        XCTAssertEqual(model.section, .charts)
         XCTAssertNil(model.sidebarApp)
-        XCTAssertEqual(model.path(for: .explore), [.research("habit tracker")])
+        XCTAssertEqual(model.path(for: .charts), [.research("habit tracker")])
         model.closeApp()
-        XCTAssertEqual(model.path(for: .today), [])
+        XCTAssertEqual(model.path(for: .apps), [])
     }
 
     func testSearchSummaryInPlainWords() throws {

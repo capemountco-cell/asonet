@@ -1,9 +1,16 @@
 // The two overlay charts: top-chart rank and keyword rank, each for any number of apps (and, for
 // chart ranks, any number of countries) drawn on one set of axes.
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { CHART_LABEL, genreName, type Chart } from "@/lib/aso/apple";
+import {
+  CHART_LABEL,
+  chartDepth,
+  DEVICE_LABEL,
+  genreName,
+  type Chart,
+  type Device,
+} from "@/lib/aso/apple";
 import { countryName } from "@/lib/aso/countries";
 import { seriesStyle } from "@/lib/aso/format";
 import {
@@ -37,7 +44,13 @@ const RANGES: { value: Range; label: string }[] = [
 
 /** Start recording (and back-fill) each app/country once a session, then read its history. */
 const watched = new Set<string>();
-async function historyFor(app: OverlayApp, country: string, chart: Chart, range: Range) {
+async function historyFor(
+  app: OverlayApp,
+  country: string,
+  chart: Chart,
+  range: Range,
+  device: Device,
+) {
   const k = `${app.id}:${country}`;
   if (!watched.has(k)) {
     watched.add(k);
@@ -45,8 +58,10 @@ async function historyFor(app: OverlayApp, country: string, chart: Chart, range:
       { appId: app.id, country, genreId: app.genreId && app.genreId >= 6000 ? app.genreId : 6000 },
     ]).catch(() => watched.delete(k));
   }
-  return chartHistory(app.id, country, chart, range, app.genreId);
+  return chartHistory(app.id, country, chart, range, app.genreId, device);
 }
+
+export type ChartSettings = { chart: Chart; scope: "overall" | "category"; range: Range };
 
 export function ChartRankOverlay({
   apps,
@@ -54,21 +69,38 @@ export function ChartRankOverlay({
   onRemoveApp,
   onRemoveCountry,
   extra,
+  initial,
+  onSettingsChange,
 }: {
   apps: OverlayApp[];
   countries: string[];
   onRemoveApp?: (id: number) => void;
   onRemoveCountry?: (c: string) => void;
   extra?: React.ReactNode;
+  /** Chart, scope and range to open on (a saved view). Remount with a new key to apply again. */
+  initial?:
+    | {
+        chart?: Chart | undefined;
+        scope?: ChartSettings["scope"] | undefined;
+        range?: Range | undefined;
+      }
+    | undefined;
+  /** Told whenever the chart, scope or range changes, so the page can save them. */
+  onSettingsChange?: ((s: ChartSettings) => void) | undefined;
 }) {
-  const [chart, setChart] = useState<Chart>("topfree");
-  const [scope, setScope] = useState<"overall" | "category">("overall");
-  const [range, setRange] = useState<Range>("7d");
+  const [chart, setChart] = useState<Chart>(initial?.chart ?? "topfree");
+  const [scope, setScope] = useState<"overall" | "category">(initial?.scope ?? "overall");
+  const [range, setRange] = useState<Range>(initial?.range ?? "7d");
+  const [device, setDevice] = useState<Device>("iphone");
+  useEffect(() => {
+    onSettingsChange?.({ chart, scope, range });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report changes only
+  }, [chart, scope, range]);
   const pairs = apps.flatMap((a) => countries.map((c) => ({ a, c })));
   const results = useQueries({
     queries: pairs.map(({ a, c }) => ({
-      queryKey: ["chartHistory", a.id, c, chart, range],
-      queryFn: () => historyFor(a, c, chart, range),
+      queryKey: ["chartHistory", a.id, c, chart, range, device],
+      queryFn: () => historyFor(a, c, chart, range, device),
       staleTime: 5 * 60_000,
     })),
   });
@@ -94,8 +126,8 @@ export function ChartRankOverlay({
   const hourly = ["24h", "72h", "7d"].includes(range);
   const label =
     scope === "overall"
-      ? `${CHART_LABEL[chart]} · all apps`
-      : `${CHART_LABEL[chart]} · ${apps.length === 1 ? genreName(apps[0]?.genreId) : "each app's category"}`;
+      ? `${DEVICE_LABEL[device]} · ${CHART_LABEL[chart]} · all apps`
+      : `${DEVICE_LABEL[device]} · ${CHART_LABEL[chart]} · ${apps.length === 1 ? genreName(apps[0]?.genreId) : "each app's category"}`;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -106,6 +138,15 @@ export function ChartRankOverlay({
           options={(["topfree", "toppaid", "topgrossing"] as Chart[]).map((c) => ({
             value: c,
             label: CHART_LABEL[c],
+          }))}
+        />
+        <Segmented
+          label="Device"
+          value={device}
+          onChange={setDevice}
+          options={(["iphone", "ipad"] as Device[]).map((d) => ({
+            value: d,
+            label: DEVICE_LABEL[d],
           }))}
         />
         <Segmented
@@ -155,7 +196,7 @@ export function ChartRankOverlay({
         }
       />
       <p className="text-xs text-muted-foreground">
-        {label}. Top 100. Hover the chart to read every line at once.
+        {label}. Top {chartDepth(chart)}. Hover the chart to read every line at once.
       </p>
     </div>
   );
@@ -231,7 +272,7 @@ export function KeywordRankOverlay({
         />
         {backdrop && (
           <span className="inline-flex items-center gap-2 rounded-full bg-[#0E9384]/10 px-3 py-1.5 text-xs text-[#0E9384]">
-            Shaded: Google search interest for “{term}”, 0–100
+            Shaded: Google search interest for “{trends.data?.query ?? `${term} app`}”, 0–100
           </span>
         )}
       </div>

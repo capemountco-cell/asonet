@@ -1,6 +1,7 @@
-// Packing for aso_chart_frames: one storefront's 78 charts at one moment.
+// Packing for aso_chart_frames: one storefront's charts at one moment (SCOPES: iPhone and iPad, overall,
+// every category and the Games sub-categories).
 //
-// A frame is a list of scopes (chart x category, in SCOPES order), each a list of up to 100
+// A frame is a list of scopes (chart x category, in SCOPES order), each a list of up to 200
 // dictionary keys (aso_chart_apps.k) in rank order. It's written as an Int32Array and gzipped:
 //   keyframe: for each scope, its length n, then n keys
 //   delta:    for each scope, its length n, then n values, each either
@@ -9,15 +10,56 @@
 // Ranks barely move between frames, so a delta is mostly zeros and small numbers and
 // compresses to a fraction of a keyframe.
 
+// iPhone charts first (the original layout), then iPad.
 export const CHARTS = ["topfree", "toppaid", "topgrossing"] as const;
-export type Chart = (typeof CHARTS)[number];
+export const IPAD_CHARTS = ["topfreeipad", "toppaidipad", "topgrossingipad"] as const;
+export const ALL_CHARTS = [...CHARTS, ...IPAD_CHARTS] as const;
+export type Chart = (typeof ALL_CHARTS)[number];
 // Apple's top-level App Store categories (Games, Business, Education, ...).
 export const GENRES = [6000, 6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013,
   6014, 6015, 6016, 6017, 6018, 6020, 6021, 6023, 6024, 6026, 6027];
-export const SCOPES: Array<{ chart: Chart; genre: number }> =
-  CHARTS.flatMap((chart) => [0, ...GENRES].map((genre) => ({ chart, genre })));
+// Games sub-categories: Action, Adventure, Casual, Board, Card, Casino, Dice, Educational, Family, Music,
+// Puzzle, Racing, Role Playing, Simulation, Sports, Strategy, Trivia, Word.
+export const GAME_GENRES = [7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008, 7009, 7011, 7012, 7013, 7014, 7015, 7016,
+  7017, 7018, 7019];
+/** Every category recorded in the frames. */
+export const CATEGORY_GENRES = [...GENRES, ...GAME_GENRES];
+/**
+ * Frame layout. Append only: stored frames are read in this order, and older frames simply have
+ * fewer scopes (read as empty). The first 78 are the original iPhone layout.
+ */
+export const SCOPES: Array<{ chart: Chart; genre: number }> = [
+  ...CHARTS.flatMap((chart) => [0, ...GENRES].map((genre) => ({ chart, genre }))),
+  ...CHARTS.flatMap((chart) => GAME_GENRES.map((genre) => ({ chart, genre }))),
+  ...IPAD_CHARTS.flatMap((chart) => [0, ...CATEGORY_GENRES].map((genre) => ({ chart, genre }))),
+];
 export const scopeIndex = (chart: string, genre: number) =>
   SCOPES.findIndex((s) => s.chart === chart && s.genre === genre);
+
+/** Top Free (iPhone or iPad) is read from the App Store's own chart page, which runs to #200. */
+export const isDeepChart = (chart: string) => chart === "topfree" || chart === "topfreeipad";
+export const chartPageURL = (country: string, chart: string, genre: number) =>
+  `https://apps.apple.com/${country}/charts/${chart.endsWith("ipad") ? "ipad" : "iphone"}/top-free-apps/${genre || 36}`;
+
+/**
+ * App ids in rank order from an App Store chart page: the page embeds its data as JSON, with the first
+ * entries in full and the rest (to #200) as ids. Empty when the layout isn't recognised.
+ */
+export function appIdsFromChartPage(html: string): number[] {
+  const m = /<script[^>]*id="serialized-server-data"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  if (!m) return [];
+  try {
+    const segments = JSON.parse(m[1])?.data?.[0]?.data?.segments;
+    const seg = Array.isArray(segments) ? segments.find((s: { chart?: string }) => s?.chart === "top-free") : null;
+    if (!seg) return [];
+    const first = (seg.shelves?.[0]?.items ?? []).map((it: { adamId?: string }) => Number(it?.adamId));
+    const rest = (seg.nextPage?.remainingContent ?? []).map((r: { id?: string }) => Number(r?.id));
+    const ids = [...first, ...rest].filter((n) => Number.isSafeInteger(n) && n > 0);
+    return [...new Set(ids)].slice(0, 200);
+  } catch {
+    return [];
+  }
+}
 
 export type Frame = number[][];
 
@@ -122,7 +164,7 @@ export function ranksFrom(
     const end = Math.min(frames[n + 1]?.at ?? until, until);
     const times = [f.at];
     if (f.at >= hourlySince) for (let t = Math.floor(f.at / H) * H + H; t < end; t += H) times.push(t);
-    for (const genre of genres) for (const chart of CHARTS) {
+    for (const genre of genres) for (const chart of ALL_CHARTS) {
       const s = scopeIndex(chart, genre);
       if (s < 0) continue;
       const i = f.ids[s]?.indexOf(app) ?? -1;

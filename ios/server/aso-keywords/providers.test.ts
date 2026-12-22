@@ -76,6 +76,15 @@ test("trends urls name the window and country per provider", () => {
   assert.equal(a.searchParams.get("geo"), null);
 });
 
+test("trends ask about the app, not the word", async () => {
+  const { trendQuery } = await import("./providers.ts");
+  assert.equal(trendQuery("Shop"), "shop app");
+  assert.equal(trendQuery("  photo  editor "), "photo editor app");
+  assert.equal(trendQuery("budget app"), "budget app");
+  assert.equal(trendQuery("habit apps"), "habit apps");
+  assert.equal(trendQuery("happy"), "happy app");
+});
+
 test("visibility weights interest by rank", () => {
   assert.equal(rankWeight(1), 1);
   assert.ok(rankWeight(2) > rankWeight(10) && rankWeight(10) > rankWeight(50) && rankWeight(50) > 0);

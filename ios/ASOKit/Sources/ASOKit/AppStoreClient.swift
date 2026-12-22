@@ -151,13 +151,26 @@ public actor AppStoreClient {
     }
 
     /// Chart feed URL. With a category, Apple returns that category's own ranking (1…limit).
-    public nonisolated static func chartURL(_ kind: ChartKind, country: String, limit: Int = 100, categoryId: Int? = nil) -> URL {
+    public nonisolated static func chartURL(_ kind: ChartKind, country: String, limit: Int = 100, categoryId: Int? = nil,
+                                            device: ChartDevice = .iphone) -> URL {
         let genre = categoryId.map { "/genre=\($0)" } ?? ""
-        return URL(string: "https://itunes.apple.com/\(country)/rss/\(kind.feedName)/limit=\(min(max(limit, 1), 200))\(genre)/json")!
+        return URL(string: "https://itunes.apple.com/\(country)/rss/\(kind.feedName(for: device))/limit=\(min(max(limit, 1), 200))\(genre)/json")!
     }
 
-    public func topChart(_ kind: ChartKind, country: String, limit: Int = 100, categoryId: Int? = nil) async throws -> [ChartEntry] {
-        try AppStoreParsing.chart(fromRSS: try await fetch(Self.chartURL(kind, country: country, limit: limit, categoryId: categoryId)))
+    public func topChart(_ kind: ChartKind, country: String, limit: Int = 100, categoryId: Int? = nil,
+                         device: ChartDevice = .iphone) async throws -> [ChartEntry] {
+        try AppStoreParsing.chart(fromRSS: try await fetch(Self.chartURL(kind, country: country, limit: limit, categoryId: categoryId, device: device)))
+    }
+
+    /// Chart entries for app ids in rank order (as the chart service stores them), filled in from
+    /// Apple's lookup 100 at a time. Apps the lookup no longer knows are skipped; ranks stay as listed.
+    public func chartEntries(ids: [Int], country: String) async throws -> [ChartEntry] {
+        var apps: [Int: StoreApp] = [:]
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            let chunk = Array(ids[start..<min(start + 100, ids.count)])
+            for app in try await lookup(ids: chunk, country: country) { apps[app.id] = app }
+        }
+        return ChartEntry.ranked(ids: ids, apps: apps)
     }
 
     public func reviews(appId: Int, country: String, page: Int = 1) async throws -> [AppReview] {

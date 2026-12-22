@@ -22,7 +22,7 @@ echo "Simulator: $UDID"
 
 xcodebuild build -project ASO.xcodeproj -scheme ASO -configuration Debug \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim \
-  CODE_SIGNING_ALLOWED=NO | tail -n 5
+  CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|\*\* BUILD"
 APP=build/sim/Build/Products/Debug-iphonesimulator/ASO.app
 
 xcrun simctl boot "$UDID" || true
@@ -57,26 +57,39 @@ shoot() { # name screen wait [extra args...]
 
 tour() { # prefix
   local p=$1
-  shoot "${p}01-today" today 8
-  shoot "${p}02-app" app 8
-  shoot "${p}02b-app-week" app 8 -chartRange 7d
-  shoot "${p}03-searches" searches 6
-  shoot "${p}04-search-detail" keyword 12
-  shoot "${p}05-explore" explore 8
-  shoot "${p}06-explore-grossing-books" explore 8 -chartKind grossing -chartCategory 6018
-  shoot "${p}07-search-term" research-result 14 -research "habit tracker"
-  shoot "${p}08-full-history" app-rankings 8
-  shoot "${p}09-title-description" app-metadata 6
-  shoot "${p}10-competitors" app-competitors 6
-  shoot "${p}11-reviews" app-reviews 8
-  shoot "${p}12-settings" settings 5
-  shoot "${p}13-countries" countries 5
+  shoot "${p}01-my-apps" apps 10
+  shoot "${p}01b-my-apps-pinned" apps-pinned 8
+  shoot "${p}02-app" app 12
+  shoot "${p}02b-app-week" app 12 -chartRange 7d
+  shoot "${p}03-compare" compare 12
+  shoot "${p}04-compare-search" compare-keyword 14
+  shoot "${p}04b-compare-reset" compare-reset 8
+  shoot "${p}04c-compare-save" compare-save 8
+  shoot "${p}04d-saved-views" compare-saved 8
+  shoot "${p}05-keywords" keywords 12
+  shoot "${p}06-search-detail" keyword 12
+  shoot "${p}07-charts" charts 8
+  shoot "${p}07b-charts-end" charts-end 10
+  shoot "${p}08-charts-grossing-books" charts 8 -chartKind grossing -chartCategory 6018
+  shoot "${p}08b-charts-ipad" charts 10 -chartDevice ipad
+  shoot "${p}08c-charts-games-puzzle" charts 10 -chartCategory 7012
+  shoot "${p}09-search-term" research-result 14 -research "habit tracker"
+  shoot "${p}10-full-history" app-rankings 8
+  shoot "${p}11-competitors" app-competitors 6
+  shoot "${p}12-reviews" app-reviews 8
+  shoot "${p}13-settings" settings 5
+  shoot "${p}14-store-sheet" store-sheet 12
+  shoot "${p}15-screenshot-viewer" store-viewer 14
+  shoot "${p}16-app-listing" app-listing 12
 }
 
 tour ""
 xcrun simctl ui "$UDID" appearance dark || true
-shoot "dark-01-today" today 8
-shoot "dark-02-app" app 8
-shoot "dark-03-searches" searches 6
-shoot "dark-05-explore" explore 8
+shoot "dark-01-my-apps" apps 10 -darkTheme black
+shoot "dark-01-my-apps-charcoal" apps 8 -darkTheme charcoal
+shoot "dark-01-my-apps-graphite" apps 8 -darkTheme graphite
+shoot "dark-13-settings-charcoal" settings 5 -darkTheme charcoal
+shoot "dark-02-app" app 12 -darkTheme black
+shoot "dark-03-compare" compare 12
+shoot "dark-05-keywords" keywords 12
 ls -la "$OUT"
